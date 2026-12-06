@@ -13,7 +13,8 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad } from './world.js';
+import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby } from './world.js';
+import { createLobby } from './lobby.js';
 import { readPad, padFamily, glyph, padText, needsSetup, loadProfiles, GLYPHS } from './pad.js';
 import { createPadWizard } from './padwiz.js';
 import { loadBinds, proposeBind, swapBind, conflict, keyLabel, padLabel as padLabelStd, actionLabel, ACTIONS, KB_DEFAULT, PAD_DEFAULT, spawnHold, clearSpawn, respawnChoice } from './binds.js';
@@ -333,7 +334,7 @@ const farU = { value: new THREE.Vector3(0,0,0) }; let FARMESH = null;
     const ha = terrainH(k*RES, r*RES), hb = terrainH((k+1)*RES, r*RES), he = terrainH(k*RES, (r+1)*RES);
     if (fx + fz <= 1) return ha + (hb-ha)*fx + (he-ha)*fz;
     const hf = terrainH((k+1)*RES, (r+1)*RES); return hf + (he-hf)*(1-fx) + (hb-hf)*(1-fz); };
-  const wv=[], wuv=[], wi=[], dv=[], dc=[], di=[], rv=[], ri=[]; const c = new THREE.Color();
+  const wv=[], wuv=[], wi=[], dv=[], dc=[], di=[], rv=[], ri=[], cv=[], ci=[]; const c = new THREE.Color();
   const ribbon = (f, wood) => {
     const at = (t,u) => [f.x + f.dx*t + f.dz*u, f.z + f.dz*t - f.dx*u];
     if (wood){
@@ -343,13 +344,13 @@ const farU = { value: new THREE.Vector3(0,0,0) }; let FARMESH = null;
       for (let i=0;i<N;i++){ wi.push(tl[i],tr[i],tl[i+1], tr[i],tr[i+1],tl[i+1], bl[i],tl[i],bl[i+1], tl[i],tl[i+1],bl[i+1], tr[i],br[i],br[i+1], tr[i],br[i+1],tr[i+1]); }
       wi.push(tl[N],tr[N],bl[N], tr[N],br[N],bl[N]);
     } else {
-      const rockSkin = f.rock && !f.boulders;
-      const buf = rockSkin ? rv : dv, iv = rockSkin ? ri : di;
+      const rockSkin = f.rock && !f.boulders, conc = !!f.concrete;
+      const buf = conc ? cv : rockSkin ? rv : dv, iv = conc ? ci : rockSkin ? ri : di;
       const NT = Math.ceil(f.L/0.4), UW = f.hw+1.3, NU = Math.ceil(2*UW/0.4), b0 = buf.length/3;
       for (let i=0;i<=NT;i++) for (let k=0;k<=NU;k++){ const t = i/NT*f.L, u = -UW + k/NU*2*UW, [x,z] = at(t,u), fh = featBase(x,z);
         const edge = k === 0 || k === NU || i === 0 || i === NT;
         buf.push(x, meshH(x,z) + fh + (edge ? -0.03 : 0.025), z);
-        if (!rockSkin){ c.copy(C_DIRT).lerp(C_DIRT2, 0.3 + 0.4*Math.sin(t*1.7+u)*Math.sin(u*2.1)); if (f.groom){ const e = Math.min(1, Math.abs(u)/(f.hw+0.2)); c.setRGB(0.20+0.16*(1-e), 0.10+0.07*(1-e), 0.045); } if (f.road && fh < 0.05 && Math.abs(u) < f.hw+0.6) c.setRGB(0.16,0.16,0.17); if (fh < 0.05) c.lerp(C_GRASS, 0.0); dc.push(c.r,c.g,c.b); } }
+        if (!rockSkin && !conc){ c.copy(C_DIRT).lerp(C_DIRT2, 0.3 + 0.4*Math.sin(t*1.7+u)*Math.sin(u*2.1)); if (f.groom){ const e = Math.min(1, Math.abs(u)/(f.hw+0.2)); c.setRGB(0.20+0.16*(1-e), 0.10+0.07*(1-e), 0.045); } if (f.road && fh < 0.05 && Math.abs(u) < f.hw+0.6) c.setRGB(0.16,0.16,0.17); if (fh < 0.05) c.lerp(C_GRASS, 0.0); dc.push(c.r,c.g,c.b); } }
       const up = (() => { const [x0,z0] = at(0,-UW), [x1,z1] = at(0,UW), [x2,z2] = at(1,-UW); return ((x1-x0)*(z2-z0) - (z1-z0)*(x2-x0)) < 0; })();
       for (let i=0;i<NT;i++) for (let k=0;k<NU;k++){ const a = b0+i*(NU+1)+k, b = a+1, e = a+NU+1, g = e+1; if (up) iv.push(a,b,e, b,g,e); else iv.push(a,e,b, b,e,g); }
     }
@@ -360,7 +361,10 @@ const farU = { value: new THREE.Vector3(0,0,0) }; let FARMESH = null;
   const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.Float32BufferAttribute(dv,3)); dg.setAttribute('color', new THREE.Float32BufferAttribute(dc,3)); dg.setIndex(di); dg.computeVertexNormals();
   const dm = new THREE.Mesh(dg, dirtMat); dm.castShadow = dm.receiveShadow = true; scene.add(dm);
   if (rv.length){ const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(rv,3)); rg.setIndex(ri); rg.computeVertexNormals();
-    const rm = new THREE.Mesh(rg, rockMat); rm.castShadow = rm.receiveShadow = true; scene.add(rm); } }
+    const rm = new THREE.Mesh(rg, rockMat); rm.castShadow = rm.receiveShadow = true; scene.add(rm); }
+  // lobby concrete: warm-up jumps, manual ledges and quarter banks (standard material, lit like everything else)
+  if (cv.length){ const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.Float32BufferAttribute(cv,3)); cg.setIndex(ci); cg.computeVertexNormals();
+    const cm = new THREE.Mesh(cg, new THREE.MeshStandardMaterial({color:0xc4c0b8, roughness:0.88, metalness:0, polygonOffset:true, polygonOffsetFactor:-2, polygonOffsetUnits:-2})); cm.castShadow = cm.receiveShadow = true; cm.name = 'lobbyConcrete'; scene.add(cm); } }
 
 // ---------- 3D boulders. Smooth rocks are a lathe of boulderH. Angular rocks are the same square pyramid rockContact uses.
 { const mk = big => { const pts = []; const b = {h:1, r:1, big}; for (let i = 0; i <= 10; i++){ const d = 1 - i/10; pts.push(new THREE.Vector2(d, boulderH(b, Math.min(d, 0.999)))); }
@@ -683,6 +687,7 @@ function onPress(code){
   if (bigMap.open){ mapKey(code); return; }
   if (menu.open){ menuKey(code); return; }
   if (hitBind('spawn', code) && S.state==='riding'){ trySetSpawn(); return; }
+  if (hitBind('lobby', code) && S.state==='riding' && !S.paused && !S.lift){ backToLobby(); return; }
   if ((code==='Enter' || code==='A') && S.state==='riding' && !S.paused && S.atStart >= 0 && !(S.countdown > 0)){ beginRace(S.atStart); return; }
   if (hitBind('map', code) && S.state==='riding' && !S.lift && !bigMap.open){ openMap(); return; }
   if (code==='Back' && bigMap.open){ closeMap(); return; }
@@ -785,8 +790,9 @@ const anyOtherDone = tr => trails.some(o => o !== tr && o.kind === tr.kind && !o
 const isOpen = i => { const tr = spotTrail(i); return !tr || ALWAYS.has(tr.name) || unlocked.has(tr.name) || (tr.unlockAny && anyOtherDone(tr)); };
 const lockMsg = tr => tr.unlockAny ? `finish any other Rampage line to unlock ${tr.name}` : `finish ${tr.name} once to unlock it`;
 const nextOpen = (from, dir) => { for (let k=1;k<=spots.length;k++){ const j = ((from + dir*k) % spots.length + spots.length) % spots.length; if (isOpen(j)) return j; } return from; };
-let spotI = 1;   // spawn at Flow Line
-const spotTag = i => { const tr = spots[i].trail !== undefined ? trails[spots[i].trail] : (spots[i].name.startsWith('Dirt') ? PARK : null); return tr ? ` ${DIFF[tr.diff].icon} ${DIFF[tr.diff].label} ${tr.type}` : ' free roam'; };
+const LOBBY_SPOT = spots.findIndex(s => s.lobby);
+let spotI = LOBBY_SPOT;   // every ride starts in the main lobby
+const spotTag = i => { if (spots[i].lobby) return ' warm-up jumps · leaderboards · level editor'; const tr = spots[i].trail !== undefined ? trails[spots[i].trail] : (spots[i].name.startsWith('Dirt') ? PARK : null); return tr ? ` ${DIFF[tr.diff].icon} ${DIFF[tr.diff].label} ${tr.type}` : ' free roam'; };
 const menuMsg = () => `<small>Press <b>${padLabel('X')}</b> / <b>O</b> for the 🚲 Bike Shop · $${S.score.toLocaleString()} DOLLAHS</small><br>Press <b>${padLabel('A')}</b> / <b>Enter</b> to drop in at <b>${spots[spotI].name}</b> <small>(${spotTag(spotI).trim()})</small><br><small>D-pad ← → / [ ] to pick a spot</small>`;
 function teleport(i, quiet){
   if (S.lift){ S.lift = null; $('liftRide').style.display = 'none'; myChair.visible = false; }
@@ -827,6 +833,9 @@ function respawnSafe(){
     updateChunks(choice.x, choice.z, 1e9, 160); placeAt(choice.x, choice.z, choice.yaw); S.crumbs = []; S.crumbT = 0; camInit = false;
     flash('RESPAWN POINT', 1.2);
     return 'spawn'; }
+  // in the main lobby: back to the top of the warm-up line you were on, else the lobby spawn pad
+  if (!S.run && inLobby(S.x, S.z, 2)){ const [lx] = LOBBY.local(S.x, S.z), ln = LOBBY.lines.find(l => Math.abs(lx - l.lx) < 4.5), p = ln ? ln.start : LOBBY.spawn;
+    updateChunks(p.x, p.z, 1e9, 160); placeAt(p.x, p.z, p.yaw); S.crumbs = []; S.crumbT = 0; camInit = false; return 'lobby'; }
   if (!S.run && S.free && S.free.cp >= 0){ const tr = trails[S.free.t], cp = tr && tr.cps[S.free.cp];
     if (cp){ updateChunks(cp.x, cp.z, 1e9, 160); placeAt(cp.x, cp.z, cp.yaw); S.speed = 3.5; S.crumbs = []; S.crumbT = 0; camInit = false; return 'checkpoint'; } }
   if (S.run){ const tr = trails[S.run.t], cp = S.run.cp != null && S.run.cp >= 0 ? tr.cps[S.run.cp] : {x:tr.pts[3][0], z:tr.pts[3][1], yaw:tr.yaw[3]};   // race: last checkpoint, never the personal point. Timer keeps going.
@@ -1277,10 +1286,10 @@ function frame(){
   else if (S.state==='riding' && !S.paused){
     acc += dt; const h = 1/120; while (acc >= h){ step(h, inp); acc -= h; }
     if (FPV.state.on) flyDrone(dt, inp);
-    trackWorld(dt); shopProximity(dt); liftProximity(dt);
+    trackWorld(dt); shopProximity(dt); liftProximity(dt); lobbyProximity(dt);
   } else if (S.state!=='riding' && S.state!=='menu') { step(dt, {steer:0,pedal:0,brake:1,jump:false,tx:0,ty:0}); }
   updateSfx({riding: S.state==='riding' && !S.paused, speed:S.speed||0, air:!!S.air && S.crashT<=0, lift:!!S.lift, sliding:!!S.sliding, brake:inp.brake||0, crank:BR.crank(), coasting: (DRV.cadence||0) < 1 && !S.air && (S.speed||0) > 1.5, surface: S.rockT > 0 ? 'rock' : isDirt(S.x,S.z) ? 'dirt' : 'grass', trees: nearTrees(S.x, S.z).length, water: terrainH(S.x, S.z) < 18});
-  windU.value += dt; grassField.update();
+  windU.value += dt; grassField.update(); LOBBYV.update(dt, S);
   if (menu.open) menuFrame(dt, inp);
   const flyF = S.state === 'menu' ? flyover(dt) : null, fX = flyF ? flyF[0] : S.x, fZ = flyF ? flyF[1] : S.z;
   animateLifts(dt); updateChunks(fX, fZ); farU.value.set(fX, fZ, coveredR);
@@ -1516,6 +1525,7 @@ function mapFrame(dt, inp){
   for (const k of connectors){ c.strokeStyle = k.explore ? 'rgba(190,160,110,.75)' : 'rgba(235,215,170,.9)'; c.lineWidth = k.explore ? (k.half > 2 ? 1.3 : 0.7) : 1.5; c.beginPath(); k.pts.forEach((p, i) => { if (i%3 && i < k.pts.length-1) return; const [a,b] = P(p[0],p[1]); i ? c.lineTo(a,b) : c.moveTo(a,b); }); c.stroke(); }
   if (RAMP){ const [a,b] = P(RAMPAGE.corral.x, RAMPAGE.corral.z); c.strokeStyle = '#d9772b'; c.lineWidth = 3; c.beginPath(); c.arc(a, b, RAMPAGE.corral.r*s, 0, 7); c.stroke(); }
   if (!RAMP) { const [a,b] = P(PARK.x, PARK.z); c.fillStyle = 'rgba(160,110,60,.9)'; c.beginPath(); c.arc(a, b, PARK.r*s, 0, 7); c.fill(); c.fillStyle = '#fff'; c.font = 'bold 13px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText('🏁 Dirt Jump Park', a, b - PARK.r*s - 6); }
+  { const [a,b] = P(LOBBY.x, LOBBY.z), r = LOBBY.half*s; c.fillStyle = 'rgba(200,198,190,.9)'; c.fillRect(a - r, b - r, 2*r, 2*r); c.fillStyle = '#ffe08a'; c.font = 'bold 13px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText('⭐ Main Lobby', a, b - r - 6); }
   { const [a,b] = P(SHOP.x, SHOP.z); c.font = '18px "Barlow Condensed", sans-serif'; c.textAlign = 'center'; c.fillText('🚲', a, b+6); c.font = 'bold 12px "Barlow Condensed", sans-serif'; c.fillStyle = '#ffe08a'; c.fillText('Bike Shop', a, b+20); }
   // trails (locked = dashed + dim) with checkpoints
   for (const [i, tr] of trails.entries()){ const open = isOpen(i); c.globalAlpha = open ? 1 : 0.55; c.setLineDash(open ? [] : [6,4]);
@@ -1577,7 +1587,7 @@ function trailItems(){ return trails.map((tr, i) => { const d = DIFF[tr.diff], o
   return {label:`<span class="dIcon" style="color:${d.color === '#111' ? '#e8e2d0' : d.color}">${d.icon}</span> ${open ? '' : '🔒 '}${tr.name}`, sub:`${d.label} · ${tr.type}${open ? '' : tr.unlockAny ? ' · finish any other Rampage line to unlock' : ' · finish it once to unlock'} · ${raceOpen(tr.id) ? 'Race open' : 'Complete this trail to unlock racing'}`, disabled:!open, act:() => { trailPick = i; go('trailgo'); }}; }); }
 const PAGES = {
   main: () => ({title:null, items:[
-    {label:'Ride', sub:RAMP ? 'Free roam from the Valley Overlook' : 'Free roam from the base plaza', act:() => { spotI = spots.findIndex(s => s.name.startsWith(RAMP ? 'Valley Overlook' : 'Valley Base')); startRide(); }},
+    {label:'Ride', sub:'Start in the Main Lobby: warm-up jumps, leaderboards and the level editor', act:() => { spotI = LOBBY_SPOT; startRide(); }},
     {label:'Level Editor', sub:'Build a trail, test ride it, save it on this device', act:() => editorApi && editorApi.open()},
     {label:'World', value:RAMP ? 'RAMPAGE' : 'MOUNTAIN', sub:RAMP ? 'Utah desert freeride venue (Red Bull Rampage style)' : 'Alpine bike park', adj:() => switchWorld(), act:() => switchWorld()},
     {label:'Trails', sub:`${trails.filter((_, i) => isOpen(i)).length}/${trails.length} unlocked — drop in at a trail start`, act:() => go('trails')},
@@ -1649,6 +1659,7 @@ const PAGES = {
   controls: () => ({title:'CONTROLS', html:'<p class="mpNote">Select a row, then press the new key or button. A shared control (map and drone, camera reset and shop, shift-up and emote, brake and the respawn modifier) is not a conflict. Wheelie, hop, and stick tricks stay on the sticks.</p>', items: controlItems()}),
   pause: () => ({title:'PAUSED', items:[
     {label:'Resume', act:() => togglePause()},
+    {label:'Back to lobby', sub:'Ends a timed run or race · ' + keyLabel(kbBind('lobby')), act:() => backToLobby()},
     {label:'Map', sub: padLabel(padBind('map')) + ' / ' + keyLabel(kbBind('map')), act:() => { closeMenu(); openMap(); bigMap.wasPaused = false; }},
     {label:'FPV drone', sub: keyLabel(kbBind('drone')) + ', or hold ' + padLabel(padBind('drone')) + '. Off during a race.', act:() => { closeMenu(); S.paused = false; toggleDrone(); }},
     {label:'Bike Shop', act:() => openShop()},
@@ -1739,6 +1750,7 @@ function renderHelp(){
     ['Respawn point at your position and facing. Stopped or slow, on the ground, not on a lift or inside a rock or tree. Press again while standing on it to clear it, or use the pause menu. Using it during a timed run makes that run unranked. Saved on this device only.', p('spawnClick') + ' + ' + p('spawnMod'), k('spawn')],
     ['Wheelie. Both sticks up together from center, then balance with the left stick. Ground only.', 'Both sticks ↑', k('flipBack') + ' while rolling'],
     ['Emotes, only in a room, stopped or on a lift. Hold to open the wheel.', 'Hold ' + p('emote'), 'Hold ' + k('emote')],
+    ['Back to the Main Lobby (also in the pause menu)', 'Pause → Back to lobby', k('lobby')],
     ['Teleport to prev / next spot', p('spotPrev') + ' / ' + p('spotNext'), k('spotPrev') + ' / ' + k('spotNext')],
   ];
   const table = document.querySelector('#help table');
@@ -2089,6 +2101,20 @@ function endLift(){ const L = LIFTS[S.lift.i]; S.lift = null; myChair.visible = 
 function shopProximity(dt){ S.shopCool = Math.max(0, (S.shopCool||0) - dt);
   const dx = S.x - (SHOP_POS.x - Math.sin(SHOP_POS.yaw)*8), dz = S.z - (SHOP_POS.z - Math.cos(SHOP_POS.yaw)*8);   // porch steps
   if (!shopOpen && S.shopCool <= 0 && !S.air && dx*dx + dz*dz < 9) openShop(); }
+// ---------- main lobby (lobby.js draws it; world.js lays it out) ----------
+const LOBBYV = createLobby({ THREE, scene, LOBBY, terrainH, RAMP, trails, CATS: LB_CATS, DIFF,
+  fetchBoard: (cat, w, t) => CLOUD ? CLOUD.board(cat, w, t) : null, label: e => CLOUD ? CLOUD.label(e) : 'Rider' });
+function backToLobby(){ S.paused = false; closeMenu(); teleport(LOBBY_SPOT); LOBBYV.rearm(); }
+function returnToGate(){ const G = LOBBY.gate.exit; S.paused = false; S.state = 'riding'; S.run = null; closeMenu(); $('overlay').classList.add('hidden');
+  updateChunks(G.x, G.z, 1e9, 160); placeAt(G.x, G.z, G.yaw); S.crumbs = []; S.crumbT = 0; camInit = false; LOBBYV.rearm(); toast('🏗️ Back in the Main Lobby'); }
+// ride up to a board: the full Boards menu opens on that board's category (and trail, for trail times)
+function openBoardsAt(cat, trail){ const i = LB_CATS.findIndex(c => c.id === cat); if (i < 0) return;
+  LBV.cat = i; if (trail !== undefined) LBV.trail = trail; S.speed = 0;
+  if (!S.paused) togglePause(); if (!menu.open) return; menu.page = 'pause'; menu.stack = []; go('boards'); lbLoad(); }
+function lobbyProximity(dt){ if (!inLobby(S.x, S.z, 4) || menu.open || shopOpen || bigMap.open || (editorApi && editorApi.isOpen())) return;
+  const hit = LOBBYV.triggers(S, dt); if (!hit) return;
+  if (hit.board) openBoardsAt(hit.board.cat, hit.board.C.per === 'trail' ? hit.board.trail : undefined);
+  else if (hit.gate && editorApi){ editorFromGate = true; S.speed = 0; editorApi.open(); } }
 S.score = LS.get('trailDescent.dollahs', 0); S.savedScore = S.score; applyBike(); S.best = LS.get('trailDescent.best.' + WORLD, {});
 function endParkLine(){ if (S.parkLine && CLOUD) CLOUD.park(S.parkLine.pts, Math.max(0.5, S.time - S.parkLine.t0), parkLayoutTag()); S.parkLine = null; }
 // ---------- multiplayer (net.js): private rooms, remote riders; stays solo if the server can't be reached ----------
@@ -2198,13 +2224,13 @@ function askCode(){ const ov = document.createElement('div'); ov.id = 'mpAsk';
 try { NET = initNet({THREE, scene, camera, S, bike, buildBikeRider: makeRider, skinTo:skinRemote, mySkin, myName:mpName, worldIdx:() => RAMP ? 1 : 0, toast, trickKeys:Object.keys(BR.TRICK_OF), drive:() => DRV, saveCode:() => CLOUD ? CLOUD.st.code : null,
   onWorld:(w, code) => { LS.set('trailDescent.world', w ? 'rampage' : 'mountain'); toast(`Room is on ${w ? 'RAMPAGE' : 'THE MOUNTAIN'} — switching world…`); setTimeout(() => location.reload(), 900); } });
   NET.on(() => { if (menu.open && menu.page === 'multi') renderMenu(); }); window.__net = NET; } catch (e) { console.warn('multiplayer unavailable', e); NET = null; }
-let editorApi = null;
+let editorApi = null, editorFromGate = false;
 editorApi = createEditor({
   THREE, scene, toast, getS: () => S, placeAt, updateChunks,
   lsGet: (k, d) => LS.get(k, d), lsSet: (k, v) => LS.set(k, v),
   hit: hitBind, bindLabel: id => keyLabel(kbBind(id)), padLabel: code => padLabel(code),
   saveCode: () => CLOUD ? CLOUD.st.code : null, nameCell: e => nameCell(e),
-  closeMenu, mainMenu: () => { S.paused = false; S.state = 'menu'; openMenu('main'); },
+  closeMenu, mainMenu: () => { if (editorFromGate){ editorFromGate = false; returnToGate(); return; } S.paused = false; S.state = 'menu'; openMenu('main'); },
   camera: () => camera, view: () => renderer.domElement.getBoundingClientRect(),
 });
 openMenu('main'); setTimeout(() => $('loading').classList.add('done'), 300);
@@ -2213,6 +2239,7 @@ window.__features = features; Object.defineProperty(window, '__nameDlg', { get: 
 window.__drone = FPV.state; window.__droneToggle = toggleDrone; window.__droneFly = (dt, inp) => flyDrone(dt, inp || {steer:0, lyRaw:0, bankRaw:0, rsy:0}); window.__saveSettings = saveSettings; window.__settings = SETTINGS; window.__bail = () => crash('Bail!'); window.__ragdoll = rag; window.__ragdollReport = () => rag.on ? ragdollReport(rag, groundH) : null; window.__groundH = groundH; window.__lift = i => startLift(i); window.__world = { LIFTS, connectors, trails, features, spots, PARK, SHOP, terrainH, featH, isDirt, nearTrails, base, inPark, treesInCell, trailDist };
 window.__race = { open: raceOpen, mark: markCleared, cleared: () => cleared, submit: run => shouldSubmit(run, false) };
 window.__editor = editorApi;
+window.__lobby = { LOBBY, view: LOBBYV, spot: LOBBY_SPOT, tick: dt => lobbyProximity(dt), back: () => backToLobby(), boardsAt: openBoardsAt, menu: () => ({ open: menu.open, page: menu.page, cat: LB_CATS[LBV.cat].id, trail: LBV.trail }), fromGate: () => editorFromGate };
 window.__setCam = m => { camMode = ((m % CAM_NAMES.length) + CAM_NAMES.length) % CAM_NAMES.length; camInit = false; camHead = S.travel ?? S.yaw; };
 window.__BR = BR; window.__teleport = i => teleport(i); window.__unlocked = unlocked; window.__isOpen = isOpen; window.__chunks = () => chunks.size; window.__renderer = renderer; window.__place = (x, z, yaw) => { placeAt(x, z, yaw); S.air = false; };
 window.__sim = (secs, inp) => { const h=1/120; const base={steer:0,pedal:0,brake:0,jump:false,tx:0,ty:0}; for(let t=0;t<secs;t+=h){ step(h, Object.assign({}, base, typeof inp==='function'?inp(t):inp)); trackWorld(h); } return {x:S.x, z:S.z, kmh:S.speed*3.6, air:S.air, lives:S.lives, clean:S.clean, score:S.score}; };

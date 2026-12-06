@@ -359,6 +359,54 @@ if (!RAMP) { const d = PARK.dir, yaw = Math.atan2(-d[0], -d[1]), sx = -d[1], sz 
         return 0.14 + peak*Math.sin(Math.PI*u)**2 + bank*Math.max(0, Math.min(1, (side*us + 0.3)/2.3)); }}, -1);
       f.park = 'Pump Track'; f.groom = true; f.pump = true; }
     PARK.pump = {x:cx, z:cz, A, B}; } }
+// ---------- main lobby: a flat concrete skate-plaza where every ride starts ----------
+// One per world, on open flat ground well away from every trail, jump, path and lift (checked by tests/lobby.test.mjs).
+// Local frame: +Z points out of the entrance toward the valley plaza, so the connector path leaves from the +Z side.
+// Inside: 2 beginner warm-up lines and 1 small pro line (west half), concrete manual ledges, 6 leaderboard boards
+// along the east side, the level-editor gate in the north-east corner, low concrete quarter banks around the edge.
+export const LOBBY = RAMP ? { x: -120, z: 440, yaw: Math.atan2(120, -55) } : { x: -280, z: 270, yaw: Math.atan2(130, 110) };
+LOBBY.half = 42;                                   // flat pad half size (m)
+const LW = (lx, lz) => [LOBBY.x + lx*Math.cos(LOBBY.yaw) + lz*Math.sin(LOBBY.yaw), LOBBY.z - lx*Math.sin(LOBBY.yaw) + lz*Math.cos(LOBBY.yaw)];
+export const lobbyLocal = (x, z) => { const dx = x - LOBBY.x, dz = z - LOBBY.z, c = Math.cos(LOBBY.yaw), s = Math.sin(LOBBY.yaw); return [dx*c - dz*s, dx*s + dz*c]; };
+LOBBY.world = LW; LOBBY.local = (x, z) => lobbyLocal(x, z);
+// inside the plaza footprint (plus margin m)
+export function inLobby(x, z, margin = 0){ const [lx, lz] = lobbyLocal(x, z); return Math.abs(lx) <= LOBBY.half + margin && Math.abs(lz) <= LOBBY.half + margin; }
+{ const Y = LOBBY.yaw, fwd = Y, A = (lx, lz, yaw, kind, hw, prof, extra) => { const [x, z] = LW(lx, lz); const f = addFeature(kind, x, z, yaw, hw, prof, -1); Object.assign(f, {lobby: true, concrete: true}, extra || {}); return f; };
+  // warm-up lines run along local -Z from the south end. t marks the next free spot along the line.
+  // lobby tables: a concave face up to a crisp lip, a small step down onto a flat deck, then a smooth landing slope.
+  // The step is what lets a rider leave the lip at a kid's speed; overshoot or undershoot, the wheels land on the deck or the slope.
+  const ltable = (H, face, deck, land, step = 0.22) => { const D = H - step, a = face + 0.3, b = a + deck, L = b + land;
+    return {L, p: t => t < 0 || t > L ? 0 : t <= face ? H*(t/face)**2 : t <= a ? H : t <= b ? D : D*0.5*(1 + Math.cos(Math.PI*(t - b)/land))}; };
+  const R = (H, L) => ['roller', PROF.roller(H, L)], T = (H, a, b, c, st) => ['table', ltable(H, a, b, c, st)];
+  const LINES = [
+    {name:'Warm-Up Rollers', diff:'green', lx:-31, items:[R(0.35, 7), T(0.5, 3, 2.5, 3), R(0.35, 7), T(0.55, 3, 2.5, 3)]},
+    {name:'Little Tables',   diff:'green', lx:-21, items:[T(0.55, 3.2, 2.5, 3.2, 0.3), T(0.6, 3.2, 2.5, 3.2, 0.3), T(0.65, 3.2, 2.5, 3.2, 0.3)]},
+    {name:'Mini Pro Line',   diff:'black', lx:-10, items:[T(0.95, 3.6, 3.6, 4.5, 0.32), T(1.05, 3.8, 3.8, 4.5, 0.32), R(0.4, 6)]},
+  ];
+  LOBBY.lines = LINES.map(ln => { let t = 0; const lz0 = 24;
+    for (const [kind, p] of ln.items){ A(ln.lx, lz0 - t, fwd, kind, 2.2, p, {lobbyLine: ln.name}); t += p.L + (kind === 'roller' ? 2 : 8); }
+    const [sx, sz] = LW(ln.lx, lz0 + 5);
+    return {name: ln.name, diff: ln.diff, lx: ln.lx, start: {x: sx, z: sz, yaw: fwd}, len: t}; });
+  // concrete manual ledges (flat-topped, 0.3 m; ridden over like a roller, never a launch lip)
+  const ledge = (H, L) => ({L, p: t => t < 0 || t > L ? 0 : H*Math.min(1, t/1.2, (L - t)/1.2)});
+  A(12, 8, fwd, 'roller', 1.0, ledge(0.3, 10), {cut: true, ledge: true});
+  A(4, -14, fwd, 'roller', 1.0, ledge(0.3, 8), {cut: true, ledge: true});
+  // quarter banks: concave rise to 1 m, a short coping deck, then a gentle back slope (no wall on either side)
+  const bank = L => ({L: 8.5, p: t => t < 0 || t > 8.5 ? 0 : t <= 3.5 ? 1.0*(t/3.5)**2 : t <= 5.5 ? 1.0 : 1.0*(u => 1 - u*u*(3 - 2*u))((t - 5.5)/3)});
+  const edge = (lx, lz, yaw, hw) => A(lx, lz, yaw, 'roller', hw, bank(), {cut: true, bank: true});
+  const H = LOBBY.half - 9;   // banks end (back slope included) inside the flat pad
+  edge(0, -H, Y, LOBBY.half - 1);                      // north
+  edge(-H, 0, Y + Math.PI/2, LOBBY.half - 1);          // west
+  edge(H, 0, Y - Math.PI/2, LOBBY.half - 1);           // east
+  edge(-21, H, Y + Math.PI, 20);                       // south, west of the entrance
+  edge(32, H, Y + Math.PI, 9);                         // south, east of the entrance (gap lx 1..22 is the way in)
+  // spawn pad, path entrance, leaderboard boards (front trigger spots), level editor gate
+  const sp = LW(8, 32); LOBBY.spawn = {x: sp[0], z: sp[1], yaw: Y};
+  LOBBY.entrance = LW(11, LOBBY.half + 3); LOBBY.approach = LW(11, LOBBY.half + 14);
+  LOBBY.boards = [-30, -19, -8, 3, 14, 25].map((lz, i) => { const [x, z] = LW(31, lz), [fx, fz] = LW(26.5, lz); return {i, x, z, yaw: Y - Math.PI/2, fx, fz, lx: 31, lz}; });   // face west, into the plaza
+  { const [x, z] = LW(16, -27), [ex, ez] = LW(16, -21); LOBBY.gate = {x, z, yaw: Y, lx: 16, lz: -27, half: 3, exit: {x: ex, z: ez, yaw: Y + Math.PI}}; }
+  LOBBY.feats = features.filter(f => f.lobby);
+}
 // Rock shapes are the collision shapes. Small rocks are ground the wheels climb (a jolt and some speed loss, no launch).
 // Big rocks are solid: head-on is a crash, a glance pushes you off. Rock Garden is packed low angular slabs
 // across almost the whole tread, with the tall rocks kept off the riding line. Other gardens stay rounded.
@@ -467,7 +515,7 @@ function approachMs(f){
   return {green:8, blue:11, black:13, dblack:15, pro3:15}[tr && tr.diff] || (f.park ? 11 : 10);
 }
 for (const f of features){
-  if (f.mega || f.canyon || f.boulders || f.rollin || f.handLand || !LAND_KIND.has(f.kind)) continue;
+  if (f.mega || f.canyon || f.boulders || f.rollin || f.handLand || f.lobby || !LAND_KIND.has(f.kind)) continue;   // lobby tables land on their own deck
   const old = f.p, oldL = f.L, v = approachMs(f);
   let lipT = 0, lipH = -1;
   for (let i = 1; i <= 36; i++){ const t = oldL*i/36*0.8, h = old(t, 0); if (h >= lipH){ lipH = h; lipT = t; } }
@@ -626,7 +674,7 @@ export function nearTrails(x, z){
 }
 export function trailDist(x,z){ let m = 1e9; for (const n of nearTrails(x,z)) m = Math.min(m, n.d); return m; }
 export function inPark(x,z){ return Math.hypot(x-PARK.x, z-PARK.z) <= PARK.r+6; }
-export function isDirt(x,z){ return editorDirt(x, z) || trailDist(x,z) <= W+0.3 || inPark(x,z) || Math.hypot(x-PARK.x, z-PARK.z) <= PARK.r+35 || featH(x,z) > 0.05 || connDist(x,z) <= CW; }   // wooden decks and connector paths ride like trail
+export function isDirt(x,z){ return editorDirt(x, z) || inLobby(x, z, 3) || trailDist(x,z) <= W+0.3 || inPark(x,z) || Math.hypot(x-PARK.x, z-PARK.z) <= PARK.r+35 || featH(x,z) > 0.05 || connDist(x,z) <= CW; }   // wooden decks and connector paths ride like trail
 
 // Level pads under the shop and the lift stations. Filled after those spots are chosen, from the raw hillside.
 function padWeight(dx, dz, p){
@@ -713,6 +761,7 @@ function treeBlocked(x, z){
   if (connDist(x, z) < CW + 2.2) return true;
   if (nearLiftStation(x, z, 16) || liftLineDist(x, z) < 8) return true;
   if (Math.hypot(x - SHOP.x, z - SHOP.z) < 26 || Math.hypot(x + 150, z - 380) < 18) return true;
+  if (inLobby(x, z, 14)) return true;
   if (inPark(x, z) || Math.hypot(x - PARK.x, z - PARK.z) < PARK.r + 18) return true;
   for (const s of spots) if (Math.hypot(x - s.x, z - s.z) < 14) return true;
   return false;
@@ -822,8 +871,10 @@ export const SHOP = (() => { let best = null;
   return best; })();
 const shopDoor = [SHOP.x - Math.sin(SHOP.yaw)*12, SHOP.z - Math.cos(SHOP.yaw)*12], parkGate = [PARK.x + 100*Math.cos(2.88), PARK.z + 100*Math.sin(2.88)];
 spots.push({name:'Bike Shop', shop:true, x: SHOP.x - Math.sin(SHOP.yaw)*13, z: SHOP.z - Math.cos(SHOP.yaw)*13, yaw: SHOP.yaw + Math.PI});   // on the flat apron in front of the steps, facing the door
+spots.push({name:'Main Lobby', lobby:true, x: LOBBY.spawn.x, z: LOBBY.spawn.z, yaw: LOBBY.spawn.yaw});   // every ride starts here
 // Flat pad under the cabin, porch, yard and the apron. Corners share one height; the rim blends back into the hill.
 addPad(SHOP.x, SHOP.z, SHOP.yaw, -12, 12, -18, 11, 8);
+addPad(LOBBY.x, LOBBY.z, LOBBY.yaw, -LOBBY.half, LOBBY.half, -LOBBY.half, LOBBY.half, 14);   // the lobby's concrete plaza is dead flat
 for (const L of LIFTS){ addPad(L.bx, L.bz, L.yaw, -6.5, 6.5, -10, 6, 7); addPad(L.tx, L.tz, L.yaw, -6.5, 6.5, -10, 6, 7); }
 if (RAMP) for (const tr of trails){ const yaw = tr.yaw[0], [x, z] = tr.pts[0], bx = x + Math.sin(yaw) * 3.2, bz = z + Math.cos(yaw) * 3.2; addPad(bx, bz, yaw, -3.6, 3.6, -3.8, 3.8, 5); }
 // waypoints on a ring 105 m from the park centre so paths go around the pad and its jump lines, never through them
@@ -834,12 +885,14 @@ const CONN_DEFS = RAMP ? [
   ...RAMP_DEFS.map(d => { const s0 = tBeg(d.name); return d.name === 'Goblin Ridge' ? [T_(0), [250, -485], [45, -485], [45, -430], s0] : [T_(0), [250, -470], [s0[0], -470], s0]; }),
   // every line finishes in the corral; the shuttle pickup is just outside its south-east gate
   ...RAMP_DEFS.map(d => { const e = tEnd(d.name), C = RAMPAGE.corral; return [e, [C.x + (e[0] - C.x)*0.3, C.z + 8], [C.x + C.r*0.7, C.z + C.r*0.75], L_(0)]; }),
+  [LOBBY.entrance, LOBBY.approach, valley],   // main lobby -> valley overlook
 ] : [
   // base plaza: Summit Express (A), Send Tower (G) and West Ridge (B) bottoms, the shop and the park are all a short roll apart
   [valley, J, L_(0)], [J, shopDoor], [L_(0), [-125, 552], L_(6)], [L_(0), [-250, 435], L_(1)], [L_(1), [PARK.x + 92*Math.cos(-2.1), PARK.z + 92*Math.sin(-2.1)]],
   // lift tops -> trail starts (short), trail finishes -> the lift bottom just below them (short)
   ...TRAIL_DEFS.filter(d => d.base).flatMap(d => { const li = 'ABCDEFGH'.indexOf(d.base), top = LIFT_DEFS.findIndex(L => L.serves.includes(d.name));
     return [[T_(top), tBeg(d.name)], [tEnd(d.name), L_(li)]]; }),
+  [LOBBY.entrance, LOBBY.approach, valley],   // main lobby -> valley base plaza
 ];
 // paths arrive at a trail start from straight behind the gate (along the trail direction), never from the side
 for (const wp of CONN_DEFS){ const last = wp[wp.length-1], t = trails.find(t => t.pts[0] === last); if (!t) continue;

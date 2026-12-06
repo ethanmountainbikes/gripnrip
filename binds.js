@@ -15,6 +15,7 @@ export const KB_DEFAULT = {
   editorUndo: 'F6', editorRedo: 'F7', editorTest: 'F8', editorRotate: 'F9',
   editorBigger: 'Equal', editorSmaller: 'Minus',
   spotPrev: 'BracketLeft', spotNext: 'BracketRight',
+  lobby: 'KeyY',
 };
 
 export const PAD_DEFAULT = {
@@ -45,6 +46,7 @@ export const ACTIONS = [
   ['editorUndo', 'Editor undo'], ['editorRedo', 'Editor redo'], ['editorTest', 'Editor test ride'],
   ['editorRotate', 'Editor rotate'], ['editorBigger', 'Editor bigger'], ['editorSmaller', 'Editor smaller'],
   ['spotPrev', 'Previous teleport'], ['spotNext', 'Next teleport'],
+  ['lobby', 'Back to lobby'],
 ];
 
 const PAD_ONLY = new Set(['spawnClick', 'spawnMod']);
