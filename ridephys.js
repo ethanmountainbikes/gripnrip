@@ -51,6 +51,51 @@ export function pumpAccel(cr, slope) {
   return clamp(pumpA, -4, 6);
 }
 
+// Pump stroke. stick > 0 pushes down, stick < 0 unweights.
+// zone 'lip' + stick down is zero: loading a jump face must not spend the speed the lip needs.
+// 'pump' is rollers, berms, the pump track and a landing backside. 'trail' is an open hillside, kept weak.
+export const PUMP_ZONE_MUL = 1.35;
+export const TRAIL_ZONE_MUL = 0.45;
+export function pumpStroke(o) {
+  const stick = o.stick || 0, slope = o.slope || 0, zone = o.zone || 'trail';
+  if (zone === 'lip' && stick > 0) return 0;
+  const down = Math.max(0, stick), up = Math.max(0, -stick);
+  const fall = Math.max(0, -slope), rise = Math.max(0, slope);
+  let a = down * fall * 8 - down * rise * 5 + up * rise * 3.5 - up * fall * 1.2;
+  if (zone === 'pump') a *= PUMP_ZONE_MUL;
+  else if (zone === 'trail') a *= TRAIL_ZONE_MUL;
+  if (o.berm && down > 0 && (o.agree || 0) > 0) a += 1.5 * down * Math.min(1, o.agree);
+  return clamp(a, -3.5, 4.5);
+}
+
+// Flat bunny hop grows with charge (0..1). A lip hop stays small so the jump's own launch still lands.
+// pop is the bike stat. Heights use air gravity 9.81 * 1.35.
+export function hopVy(charge, pop, onLip) {
+  const c = clamp(charge || 0, 0, 1);
+  const p = pop == null ? 1 : pop;
+  if (onLip) return (1.15 + c) * p;
+  return Math.min((1.6 + c * 2.55) * p, 5.2);
+}
+
+// Fraction of horizontal speed kept on landing. A matched transition stays near 0.98.
+// A flat case bleeds speed. Impact over 20 still crashes in landingCall; this does not change that.
+export function landingKeep(o) {
+  const impact = Math.max(0, o.impact || 0);
+  const speed = Math.max(0, o.speed || 0);
+  const pe = Math.abs(o.pe || 0);
+  const stab = o.stab == null ? 1 : o.stab;
+  const x = impact / Math.max(4, speed);
+  let keep = 0.98;
+  if (x > 0.12) {
+    const t = Math.min(1, (x - 0.12) / 0.55);
+    keep = 0.98 - t * t * 0.40;
+  }
+  const nose = Math.max(0, pe - 0.22);
+  keep *= 1 - Math.min(0.22, nose * 0.35);
+  keep = Math.min(0.98, keep + (stab - 1) * 0.08);
+  return clamp(keep, 0.50, 0.98);
+}
+
 export function gripRate(o) {
   const brake = o.brake || 0, steer = o.steer || 0, speed = o.speed || 0, weight = o.weight || 0, slip = o.slip || 0;
   const agree = Math.max(-1, Math.min(1, steer * (o.bank || 0)));

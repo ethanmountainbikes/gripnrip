@@ -59,6 +59,13 @@ try {
     window.__sim(1/120,{pedal:0,brake:0,lean:0,steer:0,pumpHold:false,pop:true,counter:true});
     const flatVy=S.vy; let peak=S.y, y0=S.y-S.vy/120; 
     for (let i=0;i<50;i++){ window.__sim(1/120,{pedal:0,brake:0,lean:0,steer:0}); peak=Math.max(peak,S.y); }
+    const gFlat=window.__groundH(W.PARK.x, W.PARK.z);
+    window.__place(W.PARK.x, W.PARK.z, 0);
+    S.state='riding'; S.speed=8; S.air=false; S.crashT=0; S.lastCrash=null; S.vy=0; S.wheelie=false; S.preload=0; S.queuedHop=0;
+    window.__sim(0.08,{pedal:0,brake:0,lean:0,steer:0,pumpHold:true});
+    window.__sim(1/120,{pedal:0,brake:0,lean:0,steer:0,pumpHold:false,pop:true});
+    const tapVy=S.vy; let tapPeak=S.y;
+    for (let i=0;i<50;i++){ window.__sim(1/120,{pedal:0,brake:0,lean:0,steer:0}); tapPeak=Math.max(tapPeak,S.y); }
     window.__place(W.PARK.x, W.PARK.z, 0); S.speed=8; S.air=false; S.crashT=0; S.lastCrash=null; S.wheelie=false;
     window.__sim(0.4,{pumpHold:true,pedal:0,brake:0,lean:0,steer:0});
     S.lastVyG=-8;
@@ -110,7 +117,7 @@ try {
     document.dispatchEvent(new KeyboardEvent('keydown',{code:'KeyK',bubbles:true}));
     const key=window.__readInput();
     document.dispatchEvent(new KeyboardEvent('keyup',{code:'KeyK',bubbles:true}));
-    return {lipT:+lipT.toFixed(2), peakH:+peakH.toFixed(2), coast, hop, late, again, rev, flat:{pre:+pre.toFixed(2), vy:+flatVy.toFixed(2), rise:+(peak-(S.y)).toFixed(2)}, dive, leftOnly, jitterOn:jitter, chord, released, lowered, braked, air, charged:+charged.toFixed(2), during, afterFlick,
+    return {lipT:+lipT.toFixed(2), peakH:+peakH.toFixed(2), coast, hop, late, again, rev, flat:{pre:+pre.toFixed(2), vy:+flatVy.toFixed(2), rise:+(peak-gFlat).toFixed(2)}, tap:{vy:+tapVy.toFixed(2), rise:+(tapPeak-gFlat).toFixed(2)}, dive, leftOnly, jitterOn:jitter, chord, released, lowered, braked, air, charged:+charged.toFixed(2), during, afterFlick,
       pad:{both:{lean:+both.lean.toFixed(2), ry:+both.ry.toFixed(2), chord:!!both.wheelieChord, pump:!!both.pumpHold, pop:!!both.pop, steer:+both.steer.toFixed(2)},
         left:{lean:+left.lean.toFixed(2), chord:!!left.wheelieChord, pump:!!left.pumpHold},
         right:{lean:+right.lean.toFixed(2), chord:!!right.wheelieChord, pump:!!right.pumpHold, pop:!!right.pop},
@@ -138,6 +145,7 @@ try {
   check('late hop adds and does not repeat every frame', out.late.maxAirVy > out.coast.maxAirVy + 0.4 && out.late.boosts <= 2, JSON.stringify(out.late));
   check('held pop does not keep boosting', out.again.boosts <= 2, JSON.stringify(out.again));
   check('flat hop up', out.flat.vy > 2, JSON.stringify(out.flat));
+  check('longer hold hops higher than a tap', out.flat.vy > out.tap.vy + 1.2 && out.flat.rise > out.tap.rise + 0.2, JSON.stringify({flat:out.flat, tap:out.tap}));
   check('negative ground follow does not dive the hop', out.dive.air && out.dive.vy > 1, JSON.stringify(out.dive));
   check('left stick does not wheelie', out.leftOnly.wheelie === false, JSON.stringify(out.leftOnly));
   check('jitter does not wheelie', out.jitterOn === false, '');

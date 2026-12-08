@@ -95,6 +95,9 @@ body.inshop #shop{left:auto;right:3vw;transform:translateY(-50%);width:min(500px
 #shopTabs .tab.on{background:rgba(217,119,43,.25);border-bottom-color:var(--dirt);color:#fff}
 .skinNote{font-size:13px;opacity:.75;margin:0 0 6px}
 #gear{position:absolute;left:0;right:0;bottom:4px;text-align:center;font:600 14px "Barlow Condensed",sans-serif;color:#fff;letter-spacing:1px;text-shadow:0 1px 2px #000}#gearVal.shifting{color:#d9772b}
+#hopCharge{position:absolute;left:22px;right:22px;bottom:22px;height:8px;border-radius:4px;background:rgba(0,0,0,.55);overflow:hidden;opacity:0;transition:opacity .25s}
+#hopCharge.on{opacity:1}#hopCharge i{display:block;height:100%;width:0;background:#3ddc97}#hopCharge.full i{background:#ffd84d}
+#hopCharge span{position:absolute;left:0;right:0;top:0;height:8px;line-height:8px;text-align:center;font:700 8px "Barlow Condensed",sans-serif;letter-spacing:1px;color:#fff;text-shadow:0 1px 1px #000}
 .logo span:nth-child(2){color:var(--cream,#f2e8d0);margin-left:14px;font-size:.62em;vertical-align:middle}.logo span:last-child{margin-left:14px}
 /* ===== fades: panels/menus fade + slide instead of popping; hidden ones never block input ===== */
 #menu,#overlay,#shop,#bigmapWrap,#help,#liftRide{transition:opacity .25s ease,visibility 0s linear 0s,translate .25s ease,scale .25s ease}

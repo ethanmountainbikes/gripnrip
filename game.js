@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { buildBikeRider } from './rider.js';
 import { createDrone, stepDrone } from './drone.js';
 import { spawnRagdoll, stepRagdoll, ragdollReport } from './ragdoll.js';
-import { longAccel, pumpAccel, gripRate, landingCall, wheelieStep, axleXZ, supportPitch, bodyPoint, BODY_POINTS, fakieAim, WHEEL_R } from './ridephys.js';
+import { longAccel, gripRate, landingCall, landingKeep, hopVy, pumpStroke, wheelieStep, axleXZ, supportPitch, bodyPoint, BODY_POINTS, fakieAim, WHEEL_R } from './ridephys.js';
 import { initNet, NAME_A, NAME_B, EMOTES, cleanCode } from './net.js';
 import { initCloud, CATS as LB_CATS, fmtCode, cleanSaveCode } from './cloud.js';
 import { checkName, NAME_SAY, NAME_MAX } from './names.js';
@@ -45,6 +45,7 @@ let BIKE = BIKES.find(b => b.id === LS.get('trailDescent.bike', 'hardtail') && o
 const EARN = 0.15;   // DOLLAHS earn rate vs. the old REP values (~15%)
 // Surfaces you ride over but never launch from: their crests keep the speed you carry and add none.
 const NOT_LIP = new Set(['berm', 'rocks', 'roll', 'crashrocks', 'camber', 'rock', 'log', 'tree']);
+const LIP_KIND = new Set(['kicker', 'table', 'double', 'gap', 'stepup', 'stepdown', 'drop', 'rockdrop']);
 const G_AIR = 9.81*1.35;   // heavier feel in the air: realistic MTB airtime (~0.6-1.0 s off a kicker at 30 km/h)
 let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
 
@@ -488,7 +489,7 @@ function refreshPadHints(){
 function setPadFamily(f){ if (!f || f === padFam) return; padFam = f; window.__padFam = f; try { renderHelp(); refreshPadHints(); if (menu.open) renderMenu(); } catch(e){} }
 
 // Descenders default Xbox layout:
-// LS steer (x) / lean fwd-back (y) · RT pedal · LT brake · RS down = pump/preload, RS down->up = bunny hop,
+// LS steer (x) / lean fwd-back (y) · RT pedal · LT brake · RS down = pump/preload, RS down->up = bunny hop (longer hold = higher hop),
 // RS up = counter-pump · RS left/right = lean / carve · LB + RS direction = trick · B respawn · Y switch camera
 // X reset camera · Menu pause. (View toggles the help panel; A starts/restarts from menus.)
 let kbSpacePrev = false;
@@ -629,6 +630,7 @@ function placeAt(x, z, yaw){
   S.x = x; S.z = z; S.y = groundH(S.x,S.z); S.yaw = yaw;
   S.prevHf = S.prevHr = undefined;   // wheel heights from before the move would read as a huge bump on the first frame
   S.speed = 0; S.vy = 0; S.air = false; S.travel = S.yaw; S.wYaw = S.wPitch = 0; S.nose = 0; S.susp = S.suspV = 0; S.pitch = 0; S.spin = 0; S.lean = 0; S.preload = 0; S.crashT = 0; S.tweak = 0; S.trick = null; S.landCool = 0.3; S.fakie = false; S.wheelie = false; S.wheelieArm = 0; S.lipHop = null; S.hopWin = 0; S.jolt = 0;
+  S.queuedHop = 0; S.queueT = 0; S.squishT = 0; S.squishAmt = 0; S.pumpStrokeT = 0; S.pumpCool = 0; S.backsideT = 0; S.chargeFade = 0; S.popped = false;
 }
 function resetGame(){
   Object.assign(S,{lives:3,bestAir:0,totalAir:0,time:0,maxKmh:0,clean:0,spins:0,flips:0,finishes:0,parkClean:0,state:'riding',paused:false});
@@ -931,6 +933,14 @@ function trackWorld(dt){
 const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
 
 const INP0 = {steer:0, lean:0, pedal:0, brake:0, pumpHold:false, pop:false, counter:false, tweak:0, rsy:0, trick:null};
+// lip: a rising jump face. Loading it is visual plus a later hop, never a speed change.
+// pump: rollers, berms, the groomed pump track, and the backside of a jump you just landed.
+function pumpZone(feat, onFace, backside){
+  if (onFace && feat && LIP_KIND.has(feat.kind) && !feat.groom && !feat.pump) return 'lip';
+  if ((backside || 0) > 0) return 'pump';
+  if (feat && (feat.kind === 'roller' || feat.kind === 'berm' || feat.pump || feat.groom)) return 'pump';
+  return 'trail';
+}
 // big boulders are solid. The test uses the same shape as the mesh (dome or pyramid). Head-on crashes, a glance deflects.
 function hitBoulders(){
   const ax = axleXZ(S.x, S.z, S.yaw);
@@ -972,9 +982,14 @@ function step(dt, inp){
     return; }
   const onTrail = isDirt(S.x, S.z);
   if (S.travel === undefined) S.travel = S.yaw;
-  // suspension: visual spring-damper, never pushes the body back up (no rebound)
-  const sTarget = S.preload*0.16 + Math.max(0, S.weightLoad||0);
-  S.suspV = (S.suspV||0) + (-320*((S.susp||0)-sTarget) - 32*(S.suspV||0))*dt; S.susp = THREE.MathUtils.clamp((S.susp||0) + S.suspV*dt, -0.05, 0.3);
+  // Visual spring only. S.y is never pushed. A landing holds a squat, then the fork and the rider rebound in the picture.
+  const loadVis = Math.max(S.preload || 0, S.queuedHop || 0);
+  const loadT = Math.min(0.28, loadVis * 0.22);
+  const hitT = (S.squishT || 0) > 0 ? (S.squishAmt || 0) : 0;
+  const sTarget = Math.max(loadT, hitT);
+  S.squishT = Math.max(0, (S.squishT || 0) - dt);
+  S.suspV = (S.suspV || 0) + (-81 * ((S.susp || 0) - sTarget) - 10 * (S.suspV || 0)) * dt;
+  S.susp = THREE.MathUtils.clamp((S.susp || 0) + S.suspV * dt, -0.05, 0.3);
   if (!S.air){
     const tx_ = -Math.sin(S.travel), tz_ = -Math.cos(S.travel);
     const h0 = groundH(S.x,S.z), h1 = groundH(S.x+tx_*0.5, S.z+tz_*0.5);
@@ -982,18 +997,29 @@ function step(dt, inp){
     // A rising jump face is not a wheelie and not a pump-track compression. Preload there is
     // visual plus a later pop. Spending speed or arming a wheelie on the face glues you to the lip.
     const onFace = slope > 0.08 && featH(S.x, S.z) > 0.04;
-    if ((inp.wheelieChord || inp.kbWheelie) && !onFace){ inp.pumpHold = false; inp.pop = false; inp.counter = false; S.preload = 0; S.hopWin = 0; }
+    const featHere = featAxis(S.x, S.z);
+    if ((inp.wheelieChord || inp.kbWheelie) && !onFace){ inp.pumpHold = false; inp.pop = false; inp.counter = false; S.preload = 0; S.hopWin = 0; S.queuedHop = 0; S.queueT = 0; }
     if (onFace){ inp.wheelieChord = false; inp.kbWheelie = false; }
-    const prevPre = S.preload;
-    if (inp.pumpHold) { S.preload = Math.min(1, S.preload + dt*2.2); S.hopWin = 0.35; }
+    if (inp.pumpHold) { S.queuedHop = 0; S.queueT = 0; S.preload = Math.min(1, S.preload + dt*2.2); S.hopWin = 0.35; }
     let pop = 0;
-    const hopNow = !inp.pumpHold && !!inp.pop && S.preload > 0.05 && (S.hopWin||0) > 0;
+    const hopNow = !inp.pumpHold && !!inp.pop && S.preload > 0.08 && (S.hopWin||0) > 0 && !(inp.wheelieChord || inp.kbWheelie);
     if (!inp.pumpHold){ S.hopWin = (S.hopWin||0) - dt;
-      if (hopNow){ pop = (1.2 + S.preload*2.0)*BIKE.pop; /* bunny hop ~0.3-0.5 m */ S.preload = 0; }
-      else S.preload = Math.max(0, S.preload - dt*3); }
-    const cr = (inp.pumpHold || (inp.counter && !hopNow) || S.preload > 0) ? (S.preload - prevPre)/dt : 0;
-    // Holding preload on the face only compresses the suspension. It does not scrub the speed the lip needs.
-    const pumpA = (onFace && inp.pumpHold) ? 0 : pumpAccel(cr, slope); S.pumpGain = pumpA;
+      if (hopNow){ S.queuedHop = S.preload; S.queueT = 0.35; S.preload = 0; S.hopWin = 0; }
+      else if (!((S.queuedHop || 0) > 0.08)) S.preload = Math.max(0, S.preload - dt*3); }
+    // A pump stroke is 0.28 s, then 0.22 s of cooldown. Holding down on a jump face does not start one:
+    // that spend was the lip bug. Rollers, berms and landing backsides still pay.
+    S.backsideT = Math.max(0, (S.backsideT || 0) - dt);
+    const zone = pumpZone(featHere, onFace, S.backsideT);
+    const stick = inp.pumpHold ? (inp.rsy > 0.45 ? inp.rsy : 1) : (inp.counter ? (inp.rsy < -0.45 ? inp.rsy : -1) : 0);
+    const lipHold = zone === 'lip' && stick > 0;
+    if (!lipHold){
+      if ((S.pumpStrokeT || 0) > 0){ S.pumpStrokeT -= dt; if (S.pumpStrokeT <= 0) S.pumpCool = 0.22; }
+      else if ((S.pumpCool || 0) > 0) S.pumpCool -= dt;
+      else if (Math.abs(stick) > 0.45) S.pumpStrokeT = 0.28;
+    }
+    const agreePump = THREE.MathUtils.clamp((inp.steer || 0) * (inp.bank || 0), -1, 1);
+    const pumpA = (!lipHold && (S.pumpStrokeT || 0) > 0) ? pumpStroke({ stick, slope, zone, berm: !!(featHere && featHere.kind === 'berm'), agree: agreePump }) : 0;
+    S.pumpGain = pumpA;
     let a = longAccel({ slope, speed: S.speed, pedal: inp.pedal, brake: inp.brake, drag: BIKE.drag, weight: S.weight || 0, pumpA, fakie: !!S.fakie });
     const gInfo = gripRate({ brake: inp.brake, steer: inp.steer, speed: S.speed, onTrail, bikeGrip: BIKE.grip, slip: S.slip || 0, weight: S.weight || 0, bank: inp.bank || 0 });
     const sliding = gInfo.sliding, grip = gInfo.grip;
@@ -1036,7 +1062,7 @@ function step(dt, inp){
           for (let i = 0; i <= n; i++){ const t = peakT * i / n; if (fa.p(t, 0) < peak * 0.18) t0 = t; }
           // Steepest half-metre on the way UP. The half-metre under the wheels at the lip already sees the downslope and would clamp the launch to nothing.
           for (let t = 0.35; t <= peakT + 0.01; t += 0.35){ const g = (fa.p(t, 0) - fa.p(Math.max(0, t - 0.5), 0)) / 0.5; if (g > faceGrade) faceGrade = g; }
-          lipInfo = { h: peak, face: Math.max(0.4, peakT - t0), faceGrade };
+          lipInfo = { h: peak, face: Math.max(0.4, peakT - t0), faceGrade, t: peakT };
         } }
       if (fa) backFeat = (S.vx*fa.dx + S.vz*fa.dz) < -0.2*S.speed;   // riding a jump the wrong way (up a landing / over the back of a lip)
       if (fa){ const mx = nx - S.x, mz = nz - S.z, dA = mx*fa.dx + mz*fa.dz;
@@ -1094,6 +1120,19 @@ function step(dt, inp){
       let clear = 0; for (let t=0.03; t<=0.18; t+=0.03){ const bx=S.x+S.vx*t, bz=S.z+S.vz*t, by=S.y+vyPred*t-0.5*G_AIR*t*t; const gap_=by-groundH(bx,bz); if (t < 0.065 && gap_ < 0.03){ clear = 0; break; } clear=Math.max(clear, gap_); }
       // A real lip still launches when the landing ramp is already inside that short window. Rollers do not.
       if (clear < 0.4 && !(atLip && lipInfo.h >= 0.7)) crest = false; }
+    // A release on the face waits for the lip (up to the 0.35 s hop window) so the hop leaves with the jump.
+    // Fire on the crest, or once the wheels are on the lip itself. atLip stays true for 1.8 m
+    // before the peak; leaving that early throws away the lip speed the hop is meant to add to.
+    if ((S.queuedHop || 0) > 0.08){
+      S.queueT = (S.queueT || 0) - dt;
+      const jumpFeat = featHere && LIP_KIND.has(featHere.kind) && !featHere.groom && !featHere.pump;
+      const alongFeat = featHere ? ((S.x - featHere.x) * featHere.dx + (S.z - featHere.z) * featHere.dz) : 0;
+      const nearPeak = !!(lipInfo && alongFeat >= lipInfo.t - 0.2);
+      if (crest || nearPeak || !jumpFeat || S.queueT <= 0){
+        pop = hopVy(S.queuedHop, BIKE.pop, !!(jumpFeat || atLip || nearPeak));
+        S.queuedHop = 0; S.queueT = 0;
+      }
+    }
     if (pop > 0 || crest){
       S.air = true; S.airT = 0; S.takeoffPitch = S.pitch; S.spin = 0;
       // A charged hop adds height. Ground-follow can be largely negative where the lip
@@ -1105,10 +1144,10 @@ function step(dt, inp){
       // speed for zero was an upward kick that threw riders off hilltops and over the trees.
       const lipVy = atLip ? Math.min(vySmall, Math.max(0, groundVy, gradeVy, onFace ? faceG * S.speed * 0.85 : 0))
         : (pop > 0 ? Math.max(0, groundVy) : Math.min(groundVy, carryVy));
-      const popAdd = Math.min(pop, 2.0);
+      const popAdd = pop;
       S.vy = lipVy + popAdd;
       S.popped = pop > 0;
-      S.lipHop = pop > 0 ? null : ((S.preload||0) > 0.05 && (S.hopWin||0) > 0 ? { until: 0.12, pre: S.preload, used: false } : null);
+      S.lipHop = pop > 0 ? null : ((S.preload||0) > 0.08 && (S.hopWin||0) > 0 ? { until: 0.12, pre: S.preload, used: false } : null);
       S.toX = S.x; S.toZ = S.z; S.tweakT = 0; S.tricksDone = new Set(); S.wYaw = 0; S.wPitch = 0;
       if (!S.fakie){ S.yaw = S.travel + slip*0.5; S.travel = S.yaw; } S.nose = 0;
       // scrub: laying the bike over (right stick sideways) at takeoff keeps you low and fast
@@ -1149,8 +1188,8 @@ function step(dt, inp){
     if (S.speed > 4) for (const t of editorTrunks(S.x, S.z)) if ((t.x-S.x)**2 + (t.z-S.z)**2 < 0.55) { crash('Hit a tree!'); return; }
   } else {
     // One pop if the stick comes up just after the lip, while the preload was still charged. Not again after that.
-    if (S.lipHop && !S.lipHop.used && inp.pop && !inp.pumpHold && !(inp.wheelieChord || inp.kbWheelie) && S.airT <= S.lipHop.until){
-      S.vy = Math.max(S.vy, 0) + Math.min(2.0, (1.2 + S.lipHop.pre*2.0)*BIKE.pop); S.popped = true; S.lipHop.used = true; }
+    if (S.lipHop && !S.lipHop.used && !S.popped && inp.pop && !inp.pumpHold && !(inp.wheelieChord || inp.kbWheelie) && S.airT <= S.lipHop.until){
+      S.vy = Math.max(S.vy, 0) + hopVy(S.lipHop.pre, BIKE.pop, true); S.popped = true; S.lipHop.used = true; }
     S.wheelieArm = 0;
     S.airT += dt; S.vy -= G_AIR*dt;
     S.x += S.vx*dt; S.z += S.vz*dt; S.y += S.vy*dt;
@@ -1199,11 +1238,18 @@ function land(gh, gp){
   const vn = S.vx*n[0] + S.vy*n[1] + S.vz*n[2];
   const tvx = S.vx - vn*n[0], tvy = S.vy - vn*n[1], tvz = S.vz - vn*n[2];
   const horiz = Math.hypot(tvx, tvz);
-  const impact = -vn; S.suspV = (S.suspV||0) + Math.min(Math.max(impact, 0),15)*0.12; S.dustBurst = Math.min(1, Math.max(impact,0)/8); sfxLand(Math.max(impact, 0));
+  const impact = -vn; S.dustBurst = Math.min(1, Math.max(impact,0)/8); sfxLand(Math.max(impact, 0));
+  S.squishAmt = Math.min(0.28, Math.max(impact, 0) / 18); S.squishT = 0.12;
+  S.susp = Math.max(S.susp || 0, S.squishAmt); S.suspV = 0;
+  S.jolt = Math.min(1, Math.max(S.jolt || 0, Math.max(impact, 0) / 10));
   const call = landingCall({ se, pe, stab: BIKE.stab, impact, trick: S.trick, tweak: S.tweak || 0, lean: S.lean || 0 });
   if (!call.ok){ crash(call.reason); return; }
-  if (call.fakie){ S.yaw = wrapA(S.yaw + S.spin); S.spin = 0; S.fakie = true; S.wheelie = false; S.speed = horiz * 0.96; }
-  else { S.fakie = false; S.wheelie = !!call.wheelie; S.spin = se; S.speed = horiz * Math.max(0, Math.cos(wrapA(S.yaw - S.travel))) * 0.96; }
+  const keep = landingKeep({ impact, speed: horiz, pe, stab: BIKE.stab });
+  if (call.fakie){ S.yaw = wrapA(S.yaw + S.spin); S.spin = 0; S.fakie = true; S.wheelie = false; S.speed = horiz * keep; }
+  else { S.fakie = false; S.wheelie = !!call.wheelie; S.spin = se; S.speed = horiz * Math.max(0, Math.cos(wrapA(S.yaw - S.travel))) * keep; }
+  { const fx = -Math.sin(S.travel), fz = -Math.cos(S.travel);
+    const landSlope = (groundH(S.x + fx * 0.5, S.z + fz * 0.5) - gh) / 0.5;
+    if (landSlope < -0.05) S.backsideT = 0.45; }
   { const gr = (groundH(S.x - Math.sin(S.travel)*S.speed/120, S.z - Math.cos(S.travel)*S.speed/120) - gh)*120; S.vy = Math.min(tvy, gr); S.lastVyG = S.vy; } S.gf = 0; S.landCool = 0.3;
   S.trick = null;
   S.pitch = gp + wrapA(S.pitch - gp);   // drop whole flip turns so the bike settles by the shortest way
@@ -1410,6 +1456,11 @@ function frame(){
   const shownKmh = Math.max(0, kmh - 5);   // HUD only: display reads 5 km/h under the real speed
   $('speedVal').textContent = Math.round(shownKmh);
   arc.style.strokeDasharray = `${Math.min(1,shownKmh/90)*arcLen} 1000`;
+  const charge = Math.max(S.preload || 0, S.queuedHop || 0);
+  if (charge > 0.08 && !S.air) S.chargeFade = 0.25; else S.chargeFade = Math.max(0, (S.chargeFade || 0) - dt);
+  const hopEl = $('hopCharge');
+  if (hopEl){ hopEl.classList.toggle('on', charge > 0.08 || S.chargeFade > 0); hopEl.classList.toggle('full', charge >= 0.98);
+    const fill = hopEl.firstElementChild; if (fill) fill.style.width = Math.round(Math.max(0, Math.min(1, charge)) * 100) + '%'; }
   $('airVal').textContent = (S.air && S.airT > 0.1 ? S.airT : 0).toFixed(1)+'s';
   $('airBest').textContent = `best ${S.bestAir.toFixed(1)}s`;
   $('scoreVal').textContent = '$' + S.score.toLocaleString();
@@ -1736,7 +1787,7 @@ function renderHelp(){
     ['Accelerate / pedal', p('pedal'), k('pedal') + ' or ↑'],
     ['Brake (+steer = slide). Holding the respawn modifier alone still brakes.', p('brake'), k('brake') + ' or ↓'],
     ['Pump / preload (bend down)', 'Right stick ↓ (hold)', k('pump') + ' (hold)'],
-    ['Bunny hop. The up flick only hops if the stick was down first.', 'Right stick ↓ then ↑', 'release ' + k('pump')],
+    ['Bunny hop. Hold longer for a higher hop. The bar under the speedometer fills as you charge. Releasing on a lip pops you off the jump. The up flick only hops if the stick was down first.', 'Right stick ↓ then ↑', 'release ' + k('pump')],
     ['Counter-pump (stretch up)', 'Right stick ↑', k('counter')],
     ['Lean the bike into a turn. Matching the steer tightens the turn. Leaning the wrong way widens it. In the air it is a style tilt. Landing leaned much past 30° bails.', 'Right stick ← →', k('leanLeft') + ' / ' + k('leanRight')],
     ['Tricks (stick amount = strength)', PT('{LB} + right stick. {RS} = barspin'), k('trick') + ' + direction, ' + k('trick') + ' + ' + k('barspin') + ' = barspin'],
@@ -1758,7 +1809,7 @@ function renderHelp(){
   const head = document.querySelector('#help h3');
   if (head) head.innerHTML = `CONTROLS <small>(${k('help')}, or ${padLabel('Y')} in the pause menu, toggles · rebind in Settings → Controls)</small>`;
   const foot = document.querySelector('#help p');
-  if (foot) foot.textContent = `Pump: compress into backsides, extend over faces to gain speed. Lean with the right stick (${k('leanLeft')} / ${k('leanRight')}) to carve. Land straight and not leaned past 30°. Respawn point is ${k('spawn')} or ${p('spawnClick')}+${p('spawnMod')}. Controller: press any button so Firefox detects it.`;
+  if (foot) foot.textContent = `Pump: push down in rollers, berms and landing backsides to gain speed. Pushing down on the uphill side costs speed. Holding down on a jump face only loads the hop. Hold the hop longer for more height. Lean with the right stick (${k('leanLeft')} / ${k('leanRight')}) to carve. Land straight and not leaned past 30°. A smooth landing keeps your speed. Respawn point is ${k('spawn')} or ${p('spawnClick')}+${p('spawnMod')}. Controller: press any button so Firefox detects it.`;
 }
 function menuKey(code){ if (nameDlg){ nameDlg.key(code); return; } if (bindCapture){ captureKey(code); return; } const it = menu.items[menu.sel];
   if (menu.page === 'boards' && ['LB','RB','KeyQ','KeyE'].includes(code)){ lbMove(['LB','KeyQ'].includes(code) ? -1 : 1, 1); return; }
@@ -2243,6 +2294,7 @@ window.__lobby = { LOBBY, view: LOBBYV, spot: LOBBY_SPOT, tick: dt => lobbyProxi
 window.__setCam = m => { camMode = ((m % CAM_NAMES.length) + CAM_NAMES.length) % CAM_NAMES.length; camInit = false; camHead = S.travel ?? S.yaw; };
 window.__BR = BR; window.__teleport = i => teleport(i); window.__unlocked = unlocked; window.__isOpen = isOpen; window.__chunks = () => chunks.size; window.__renderer = renderer; window.__place = (x, z, yaw) => { placeAt(x, z, yaw); S.air = false; };
 window.__sim = (secs, inp) => { const h=1/120; const base={steer:0,pedal:0,brake:0,jump:false,tx:0,ty:0}; for(let t=0;t<secs;t+=h){ step(h, Object.assign({}, base, typeof inp==='function'?inp(t):inp)); trackWorld(h); } return {x:S.x, z:S.z, kmh:S.speed*3.6, air:S.air, lives:S.lives, clean:S.clean, score:S.score}; };
+window.__setBike = id => { const b = BIKES.find(x => x.id === id); if (!b) return null; BIKE = b; applyBike(); return { id: b.id, pop: b.pop, stab: b.stab }; };
 if (SETTINGS.gfx && SETTINGS.gfx !== 'low') import('./gfx.js').then(m => { GFX = m.initGfx({level:SETTINGS.gfx, renderer, scene, camera, sun, SUN_DIR, skyDome, TEX, terrainMat, trunkMat, frameMat, RAMP, S, groundH, terrainH, getCam:() => camMode, toast, tod:SETTINGS.tod, coneG, trunkG, bushG, rockG, folMat, bushMat, rockMat, farU, farMesh:FARMESH, grassMesh:grassField.mesh, chunks, treesInCell, TCELL, HALF, LOAD_R, isDirt, featH, trailDist, groundColor,
     setGrass:(r, c) => { Q = {...Q, grassR:r, grassCell:c}; grassField.rebuild(true); }}); composer = null; window.__gfx = GFX; }).catch(e => { console.warn('graphics upgrade failed, using Low', e); });
 window.__gfxLevel = SETTINGS.gfx;

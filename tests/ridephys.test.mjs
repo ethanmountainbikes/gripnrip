@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { longAccel, pumpAccel, landingCall, wheelieStep, bodyPoint } from '../ridephys.js';
+import { longAccel, pumpAccel, pumpStroke, hopVy, landingKeep, PUMP_ZONE_MUL, landingCall, wheelieStep, bodyPoint } from '../ridephys.js';
 import { BOULDERS, trails, features, rockTop, rockContact } from '../world.js';
 
 const flat = longAccel({ slope: 0, speed: 8, pedal: 0, brake: 0, drag: 1, weight: 0, pumpA: 0 });
@@ -16,6 +16,36 @@ assert.equal(pumpAccel(0, -0.4), 0, 'still suspension does not pump');
 assert.ok(pumpAccel(2, -0.3) > 0, 'compressing on a backside adds speed');
 assert.ok(pumpAccel(-2, 0.3) > 0, 'extending on a face adds speed');
 assert.ok(pumpAccel(2, 0.3) < 0, 'compressing on a face costs speed');
+
+assert.equal(pumpStroke({ stick: 0, slope: -0.4, zone: 'pump' }), 0, 'a still rider does not pump');
+assert.equal(pumpStroke({ stick: 1, slope: 0, zone: 'trail' }), 0, 'flat ground does not pump');
+assert.ok(pumpStroke({ stick: 1, slope: -0.35, zone: 'pump' }) > 0, 'pushing down on a backside adds speed');
+assert.ok(pumpStroke({ stick: 1, slope: 0.35, zone: 'pump' }) < 0, 'pushing down on a roller face costs speed');
+assert.equal(pumpStroke({ stick: 1, slope: 0.4, zone: 'lip' }), 0, 'loading a jump face does not spend lip speed');
+assert.ok(pumpStroke({ stick: -1, slope: 0.3, zone: 'lip' }) > 0, 'unweighting on a face still adds speed');
+const back = pumpStroke({ stick: 1, slope: -0.35, zone: 'pump' });
+assert.ok(Math.abs(back - 0.35 * 8 * PUMP_ZONE_MUL) < 1e-9, 'pump-zone backside formula');
+assert.ok(back * 0.28 > 0.9 && back * 0.28 < 1.3, 'one pump stroke is about +1 m/s');
+assert.equal(pumpStroke({ stick: 1, slope: 0, zone: 'pump', berm: true, agree: 1 }), 1.5, 'a berm pump pays when you lean with the turn');
+assert.ok(pumpStroke({ stick: 1, slope: -0.35, zone: 'trail' }) < pumpStroke({ stick: 1, slope: -0.35, zone: 'pump' }), 'open hillside pump is weaker than a roller');
+
+assert.equal(hopVy(0, 1, false), 1.6, 'a tap on flat is the small hop');
+assert.ok(Math.abs(hopVy(1, 1, false) - 4.15) < 1e-9, 'a full flat hop is 4.15 m/s');
+assert.ok(hopVy(1, 1.22, false) > hopVy(1, 1, false), 'the dirt jumper hops higher');
+assert.ok(hopVy(1, 0.95, false) < hopVy(1, 1, false), 'the DH bike hops lower');
+assert.ok(hopVy(0.5, 1, false) > hopVy(0.1, 1, false), 'a longer hold hops higher');
+assert.ok(Math.abs(hopVy(1, 1, true) - 2.15) < 1e-9, 'a full lip hop stays near 2.15 m/s');
+assert.ok(hopVy(1, 1.22, true) < 2.7, 'a dirt-jumper lip hop stays under the preload-lip margin');
+assert.ok(hopVy(1, 2, false) <= 5.2, 'flat hop is capped');
+
+const smoothKeep = landingKeep({ impact: 1.2, speed: 12, pe: 0.05, stab: 1 });
+assert.ok(Math.abs(smoothKeep - 0.98) < 1e-9, 'a matched landing keeps 98%');
+const flatCase = landingKeep({ impact: 6, speed: 12, pe: 0, stab: 1 });
+assert.ok(flatCase < 0.85 && flatCase > 0.7, 'a flat landing bleeds speed');
+const hard = landingKeep({ impact: 10, speed: 12, pe: 0, stab: 1 });
+assert.ok(Math.abs(hard - 0.58) < 1e-9, 'a hard case keeps about 58%');
+assert.ok(landingKeep({ impact: 10, speed: 12, pe: 0, stab: 1.2 }) > hard, 'a stable bike keeps a little more');
+assert.ok(landingKeep({ impact: 10, speed: 12, pe: 0.8, stab: 1 }) < hard, 'a nose-off landing keeps less');
 
 const fakie = landingCall({ se: Math.PI, pe: 0.1, stab: 1, impact: 4, trick: null, tweak: 0 });
 assert.equal(fakie.ok && fakie.fakie, true);

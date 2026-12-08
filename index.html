@@ -19,6 +19,7 @@
   <div id="speedo">
     <svg viewBox="0 0 200 200"><path class="track" d="M30 150 A80 80 0 1 1 170 150"/><path id="speedArc" class="bar" d="M30 150 A80 80 0 1 1 170 150"/></svg>
     <div id="speedVal">0</div><div class="unit">km/h</div><div id="gear">GEAR <span id="gearVal">4/12</span></div>
+    <div id="hopCharge"><i></i><span>HOP</span></div>
   </div>
   <div id="progress"><div id="progressBar"></div></div>
   <div id="timer">0:00.0</div>
@@ -37,7 +38,7 @@
     <tr><td>Accelerate / pedal</td><td>RT</td><td>W or ↑</td></tr>
     <tr><td>Brake (+steer = slide)</td><td>LT</td><td>S or ↓</td></tr>
     <tr><td>Pump / preload (bend down)</td><td>Right stick ↓ (hold)</td><td>Space (hold)</td></tr>
-    <tr><td>Bunny hop. The up flick only hops if the stick was down first. Stick up on its own does not hop or wheelie.</td><td>Right stick ↓ then ↑</td><td>release Space</td></tr>
+    <tr><td>Bunny hop. Hold longer for a higher hop. The bar under the speedometer fills as you charge. Releasing on a lip pops you off the jump. The up flick only hops if the stick was down first. Stick up on its own does not hop or wheelie.</td><td>Right stick ↓ then ↑</td><td>release Space</td></tr>
     <tr><td>Counter-pump (stretch up)</td><td>Right stick ↑</td><td>Shift</td></tr>
     <tr><td>Lean the bike into a turn. Matching the steer tightens the turn and holds grip. Leaning the wrong way widens it and slides more. In the air it is a style tilt. Landing leaned much past 30° bails. A deadzone keeps a straight hop or wheelie from leaning.</td><td>Right stick ← →</td><td>Q / E</td></tr>
     <tr><td>Tricks (stick amount = strength)</td><td>LB + right stick: ↑ no-hander, ↖ tuck no-hander, ↓ no-footer, ← superman, → can-can, ↙ nac-nac, ↗ X-up, ↘ tailwhip; LB + RS click = barspin</td><td>C + I/K/J/L (two keys for diagonals), C + U = barspin</td></tr>
@@ -53,7 +54,7 @@
     <tr><td>Emotes, only in a room, stopped or on a lift. Hold to open the wheel, then choose. A short D-pad ↑ tap still shifts up a gear. 1–4 teleport while the wheel is closed.</td><td>Hold D-pad ↑, then right stick or D-pad → ↓ ←</td><td>Hold T, then 1 / 2 / 3 / 4</td></tr>
     <tr><td>Teleport to prev / next spot</td><td>D-pad ← / →</td><td>[ / ] (or , / .), 1–9, 0 jump to spots 1–10, Shift+1–6 to spots 11–16 (trail spots unlock after you finish that trail)</td></tr>
   </table>
-  <p>Pump: compress into backsides, extend over faces to gain speed. Lean with the right stick (Q / E) to carve. Land straight and not leaned past 30°. While the emote wheel is open the right stick only picks an emote. Controller: press any button so Firefox detects it.</p>
+  <p>Pump: push down in rollers, berms and landing backsides to gain speed. Pushing down on the uphill side costs speed. Holding down on a jump face only loads the hop. Hold the hop longer for more height. Lean with the right stick (Q / E) to carve. Land straight and not leaned past 30°. A smooth landing keeps your speed. While the emote wheel is open the right stick only picks an emote. Controller: press any button so Firefox detects it.</p>
 </div>
 <div id="shop" class="hidden"><h2>🚲 BIKE SHOP <span id="shopBal"></span></h2><div id="shopTabs"></div><div id="shopList"></div><p id="shopHint"><b>LB/RB</b> or ←/→ · Q/E: tab · D-pad ↑↓: choose (previews live) · <b>A</b> / Enter: buy or equip · <b>B</b> / Esc: close</p></div>
 <div id="overlay" class="hidden"><div id="overlayBox"><h1>Grip &#39;N Rip</h1><p id="overlayMsg"></p></div></div>

@@ -86,7 +86,7 @@ try {
     const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
     function one(pred, speed, hop){
       const f=W.features.find(pred); if(!f) return null;
-      let lip=0, peak=-1; for (let t=0;t<=f.L;t+=0.05){ const h=f.p(t,0); if(h>=peak){ peak=h; lip=t; } }
+      let lip=0, peak=-1; for (let t=0;t<=f.L;t+=0.05){ const h=f.p(t,0); if(h+0.02>=peak){ if(h>peak){ peak=h; lip=t; } } else if(peak>0.12 && t>lip+0.5) break; }
       const yaw=Math.atan2(-f.dx,-f.dz);
       window.__place(f.x-f.dx*1.2, f.z-f.dz*1.2, yaw);
       S.state='riding'; S.paused=false; S.speed=speed; S.air=false; S.crashT=0; S.lastCrash=null; S.vy=0; S.popped=false; S.preload=0; S.wheelie=false;
@@ -106,13 +106,24 @@ try {
     }
     const tab=f=>f.kind==='table' && f.park==='Beginner Tables';
     const dub=f=>f.kind==='double' && f.park==='Intermediate Doubles';
-    return { coast:one(tab,11,false), hop:one(tab,11,true), dub:one(dub,11,false), dubHop:one(dub,11,true) };
+    function flatHop(hold){
+      window.__place(W.PARK.x, W.PARK.z, 0);
+      S.state='riding'; S.speed=0.4; S.air=false; S.crashT=0; S.vy=0; S.popped=false; S.preload=0; S.queuedHop=0; S.wheelie=false;
+      const y0=S.y;
+      window.__sim(hold,{steer:0,pedal:0,brake:0,lean:0,pumpHold:true,pop:false});
+      window.__sim(1/120,{steer:0,pedal:0,brake:0,lean:0,pumpHold:false,pop:true});
+      const vy=S.vy; let apex=S.y;
+      for (let i=0;i<90 && S.air;i++){ window.__sim(1/120,{steer:0,pedal:0,brake:0,lean:0}); apex=Math.max(apex,S.y); }
+      return { vy:+vy.toFixed(2), h:+(apex-y0).toFixed(3), pre:+S.preload.toFixed(2) };
+    }
+    return { coast:one(tab,11,false), hop:one(tab,11,true), dub:one(dub,11,false), dubHop:one(dub,11,true), tap:flatHop(0.08), full:flatHop(0.45) };
   })()`);
   const coastVy = jumps.coast && jumps.coast.took ? jumps.coast.took.vy : 0;
   check('beginner coast is not a cannon', jumps.coast && !jumps.coast.crash && (!jumps.coast.took || (jumps.coast.took.vy < 6 && jumps.coast.rise < 2.5)), JSON.stringify(jumps.coast));
   check('beginner hop still adds height', jumps.hop && jumps.hop.took && jumps.hop.took.vy > coastVy + 0.8 && jumps.hop.took.vy < 8 && jumps.hop.rise < 4 && jumps.hop.boosts === 1, JSON.stringify(jumps.hop));
   check('double still leaves the lip', jumps.dub && jumps.dub.took && jumps.dub.took.vy > 2 && jumps.dub.took.vy < 8 && jumps.dub.rise < 3, JSON.stringify(jumps.dub));
   check('double hop is one assist', jumps.dubHop && jumps.dubHop.took && jumps.dub && jumps.dub.took && jumps.dubHop.took.vy > jumps.dub.took.vy && jumps.dubHop.boosts === 1, JSON.stringify(jumps.dubHop));
+  check('longer hold hops higher than a tap', jumps.full && jumps.tap && jumps.full.vy > jumps.tap.vy + 1.2 && jumps.full.h > jumps.tap.h + 0.2, JSON.stringify({tap:jumps.tap, full:jumps.full}));
   const errs = await ev(`(window.__errs||[]).slice(0,4)`);
   check('no console errors', !errs.length, JSON.stringify(errs));
   await ev(`localStorage.setItem('trailDescent.legacyRider','true'); localStorage.setItem('trailDescent.cam','3'); localStorage.setItem('trailDescent.codeShown','1');`);
