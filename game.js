@@ -437,7 +437,7 @@ const pitchG = new THREE.Group(); bike.add(pitchG);
 const leanG = new THREE.Group(); pitchG.add(leanG);
 const rig = new THREE.Group(); leanG.add(rig);        // preload compression
 const legacyRider = LS.get('trailDescent.legacyRider', false) === true;
-function makeRider(mat){ try { return buildBikeRider(mat, { legacy: legacyRider }); } catch (e){ console.warn('rider fallback', e); return buildBikeRider(mat, { legacy: true }); } }
+function makeRider(mat, opts){ try { return buildBikeRider(mat, Object.assign({ legacy: legacyRider, low: (SETTINGS.gfx || 'low') === 'low' }, opts)); } catch (e){ console.warn('rider fallback', e); return buildBikeRider(mat, { legacy: true, noModel: true }); } }
 const BR = makeRider(frameMat); rig.add(BR.root); const wheels = BR.wheels;   // athletic rider, or the original when the classic flag is on
 window.__riderStats = BR.stats;
 scene.add(bike);
@@ -1355,6 +1355,7 @@ function frame(){
   if (BR.parts.torso) BR.parts.torso.visible = !fpOn;
   // Helmet cam keeps the gloves only. Legs, knees, shoes, arms and the helmet itself stay out of the near plane.
   for (const k of ['upperL','upperR','foreL','foreR','thighL','thighR','shinL','shinR','kneeL','kneeR','footL','footR']){ const o = BR.parts[k]; if (o) o.visible = !fpOn; }
+  if (BR.syncView) BR.syncView(fpOn, !!rag.on);
   if (rag.on && (camMode === 3 || camMode === 4) && !S.lift && S.state === 'riding') bailCamera();
   else if (camMode >= 3 && !S.lift && S.state === 'riding'){ const sx = -fz, sz = fx, up = 1;
     if (camMode === 3 || camMode === 4){   // helmet: just behind the grips so hands and bars stay in frame. Chest mount is lower.
@@ -1649,7 +1650,9 @@ const PAGES = {
     items.push({label:'‹ Back', act:back});
     return {title:'LEADERBOARDS', html, items}; },
   credits: () => ({title:'CREDITS', html:`<div class="credits"><p><b>Grip 'N Rip</b> — an open-world mountain bike game in the browser.</p>
-    <p><b>Game, code, world, rider and bike models, textures:</b> made procedurally for this project (Three.js r160).</p>
+    <p><b>Game, code, world and textures:</b> made procedurally for this project (Three.js r160). The fallback bike and rider, if a model file fails to load, are still those procedural meshes.</p>
+    <p><b>Bike:</b> Mountain Bicycle by tevy.dev (https://tevy.dev/models/mountain-bicycle), CC0 1.0. Modified for this game: turned to face the trail, axles placed on the physics wheels, and simplified.</p>
+    <p><b>Rider:</b> Cyclist by tevy.dev (https://tevy.dev/models/cyclist), CC0 1.0. Modified: slimmer athletic build, flatter chest, ponytail tucked under the helmet, clothing split so jersey and pants can be recolored. The full-face helmet, goggles and Buckle Bean cape are still this game's.</p>
     <p><b>Sound:</b> synthesized in the browser with Web Audio. No music tracks. Bike, wind, birds, leaves and creek are procedural.</p>
     <p><b>Fonts:</b> Bebas Neue & Barlow Condensed (SIL Open Font License, Google Fonts).</p>
     <p><b>Name filter word list:</b> List of Dirty, Naughty, Obscene, and Otherwise Bad Words by Shutterstock (LDNOOBW), CC BY 4.0.</p>
@@ -1835,7 +1838,7 @@ function setSkin(mat, it, fallback){ const u = mat.userData.skin;
   mat.color.set(it.a ?? fallback); }
 function applySkins(over){ skinRider(BR, BIKE, k => (over && over[0] === k) ? over[1] : equippedSkin(BIKE, k)); }
 // skin any bike+rider (yours, or a remote rider in multiplayer: sk = [bike, paint, jersey, pants, helmet, goggles] indices)
-function skinRemote(BRx, leanX, sk){ const bk = BIKES[sk[0]] || BIKES[0]; leanX.scale.set(...bk.scale); skinRider(BRx, bk, k => SKINS[k][sk[1 + SKIN_CATS.indexOf(k)]] || SKINS[k][0]); }
+function skinRemote(BRx, leanX, sk){ const bk = BIKES[sk[0]] || BIKES[0]; if (BRx.noBikeScale) leanX.scale.set(1, 1, 1); else leanX.scale.set(...bk.scale); skinRider(BRx, bk, k => SKINS[k][sk[1 + SKIN_CATS.indexOf(k)]] || SKINS[k][0]); }
 const mySkin = () => [Math.max(0, BIKES.indexOf(BIKE)), ...SKIN_CATS.map(c => Math.max(0, SKINS[c].indexOf(equippedSkin(BIKE, c))))].map(v => Math.min(31, v));
 function skinRider(BR, BIKE, g){ const M = BR.M;
   const p = g('paint'); setSkin(M.frame, p, BIKE.color); M.frame.roughness = p.r ?? 0.4; M.frame.metalness = p.m ?? 0.3;
@@ -1845,7 +1848,7 @@ function skinRider(BR, BIKE, g){ const M = BR.M;
   const gg = g('goggles'); M.lens.color.set(gg.a); M.lens.metalness = gg.m ?? 0.9;
   const jr = g('jersey'), pa = g('pants'), hm = g('helmet'); BR.bean.cape.visible = jr.id === 'bean'; BR.bean.belt.visible = pa.id === 'bean'; BR.bean.face.visible = hm.id === 'bean'; M.strap.color.set(gg.id === 'bean' ? 0x1f5fbf : 0x111111); }
 let shopOpen = false, shopSel = 0, shopWasPaused = false, shopTab = 0, shopT = 0;
-function applyBike(){ leanG.scale.set(...BIKE.scale); applySkins(); }
+function applyBike(){ if (BR.noBikeScale) leanG.scale.set(1, 1, 1); else leanG.scale.set(...BIKE.scale); applySkins(); }
 function shopItems(){ const t = SHOP_TABS[shopTab]; return t === 'bikes' ? BIKES : SKINS[t]; }
 function openShop(){ shopOpen = true; shopWasPaused = S.paused; if (S.state==='riding') S.paused = true; shopTab = 0; shopSel = BIKES.indexOf(BIKE); shopT = 0; renderShop(); $('shop').classList.remove('hidden'); document.body.classList.add('inshop'); }
 function closeShop(){ shopOpen = false; applySkins(); if (NET) NET.sendSkin(); $('shop').classList.add('hidden'); document.body.classList.remove('inshop'); if (S.state==='riding'){ S.paused = shopWasPaused; if (!S.paused) $('overlay').classList.add('hidden'); } S.shopCool = 3; }
@@ -1875,7 +1878,7 @@ function bikeThumb(bike){
   const key = bikeLookKey(bike);
   const hit = thumbCache.get(key); if (hit) return hit;
   const R = thumbSetup();
-  R.g.scale.set(bike.scale[0], bike.scale[1], bike.scale[2]);
+  if (R.rider.noBikeScale) R.g.scale.set(1, 1, 1); else R.g.scale.set(bike.scale[0], bike.scale[1], bike.scale[2]);
   skinRider(R.rider, bike, c => equippedSkin(bike, c));
   R.rider.update({air:false, crashT:0, susp:0.04, speed:0, tweak:0, wPitch:0, wYaw:0, jolt:0}, {cadence:0, standing:0, steer:0}, 0.05);
   const prev = renderer.getRenderTarget();
@@ -1891,7 +1894,7 @@ function bikeThumb(bike){
   for (let y = 0; y < h; y++){ const row = (h - 1 - y) * w * 4, dst = y * w * 4; for (let i = 0; i < w * 4; i += 4){ img.data[dst+i] = srgb(buf[row+i]); img.data[dst+i+1] = srgb(buf[row+i+1]); img.data[dst+i+2] = srgb(buf[row+i+2]); img.data[dst+i+3] = 255; } }
   ctx.putImageData(img, 0, 0);
   const url = cv.toDataURL('image/jpeg', 0.8);
-  thumbCache.set(key, url);
+  if (R.rider.model) thumbCache.set(key, url);
   if (thumbCache.size > 24) thumbCache.delete(thumbCache.keys().next().value);
   return url;
 }

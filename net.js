@@ -32,7 +32,7 @@ export function initNet(g){   // g: {THREE, scene, camera, S, bike, buildBikeRid
   function addPeer(id, name, skin, custom){
     if (st.peers.has(id)) return st.peers.get(id);
     const grp = new THREE.Group(), lean = new THREE.Group(); grp.add(lean);
-    const BRx = g.buildBikeRider(new THREE.MeshStandardMaterial({color:0xff2fa8, roughness:0.4, metalness:0.3})); lean.add(BRx.root);
+    const BRx = g.buildBikeRider(new THREE.MeshStandardMaterial({color:0xff2fa8, roughness:0.4, metalness:0.3}), { low: true }); lean.add(BRx.root);
     grp.traverse(o => { if (o.isMesh) o.castShadow = true; });
     const label = roomLabel(name, custom), shownCustom = label === custom ? custom : null;
     const tag = mkSprite(tagTex(label), 2.4, 0.6); tag.position.y = 2.3; grp.add(tag);
@@ -98,6 +98,8 @@ export function initNet(g){   // g: {THREE, scene, camera, S, bike, buildBikeRid
       qa.set(...A.q).normalize(); qb.set(...B.q).normalize(); p.grp.quaternion.copy(qa).slerp(qb, Math.min(1, u));
       const F = p.fakeS; F.speed = B.v; F.air = !!B.a; F.trick = B.k ? g.trickKeys[B.k - 1] : null; p.inp.cadence = B.f*120; p.inp.standing = B.f > 0 ? 1 : 0;
       try { p.BRx.update(F, p.inp, dt); } catch {}
+      const sp = F.speed || 0;
+      if (p.BRx.wheels) for (const w of p.BRx.wheels) w.rotation.x -= sp * dt / 0.36;
       const d = g.camera.position.distanceTo(p.grp.position); p.tag.visible = d < 150; const sc = Math.max(1, d/18); p.tag.scale.set(2.4*sc, 0.6*sc, 1);
       if (p.bubble){ p.bubbleT -= dt; p.bubble.scale.set(2.6*sc, 0.65*sc, 1); if (p.bubbleT <= 0){ p.grp.remove(p.bubble); p.bubble.material.map.dispose(); p.bubble = null; } } } }
   function emote(e){ if (st.ws && st.status === 'in' && e >= 0 && e < EMOTES.length){ st.ws.send(JSON.stringify({t:'e', e})); g.toast(`You: ${EMOTES[e]}`); } }
