@@ -1,0 +1,66 @@
+# Unsigned desktop builds. Artifacts only: no signing secrets and no itch upload.
+name: Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    name: Windows x64 folder
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build unpacked folder
+        working-directory: desktop
+        run: npm run dist:win
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Zip the folder
+        working-directory: desktop
+        run: tar -a -cf gripnrip-windows-x64.zip -C dist win-unpacked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gripnrip-windows-x64
+          path: desktop/gripnrip-windows-x64.zip
+          if-no-files-found: error
+
+  mac-universal:
+    name: Mac universal app
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Install
+        working-directory: desktop
+        run: npm ci
+      - name: Build unsigned universal app
+        working-directory: desktop
+        run: npm run dist:mac
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - name: Zip the app
+        working-directory: desktop
+        run: |
+          app=$(find dist/mac-universal -maxdepth 1 -name '*.app' -print -quit)
+          test -n "$app"
+          ditto -c -k --keepParent "$app" gripnrip-mac-universal.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gripnrip-mac-universal
+          path: desktop/gripnrip-mac-universal.zip
+          if-no-files-found: error
