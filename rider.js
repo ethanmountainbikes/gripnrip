@@ -1,6 +1,7 @@
 // Procedural, detailed MTB + skeletal rider with IK and keyframed trick poses (visual only: never touches physics).
 // Bike space: +y up, front of the bike = -z, rider's right = +x. Units: metres.
 import * as THREE from 'three';
+import { mountRideModels } from './ridermodel.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
@@ -248,6 +249,11 @@ export function buildBikeRider(frameMat, opts = {}){
   const easeTo = (v, t, k) => v + (t - v)*k;
   const toFull = (a, rate, dt) => { const tgt = Math.ceil(a/(Math.PI*2) - 1e-3)*Math.PI*2; return Math.min(tgt, a + rate*dt); };
 
+  // Joint targets in root space. The realistic rider (ridermodel.js) reads these; physics never does.
+  const joints = { hip: V(), neck: V(), head: V(), torsoQ: new THREE.Quaternion(),
+    shoulder: [V(), V()], elbow: [V(), V()], wrist: [V(), V()], hipJ: [V(), V()], knee: [V(), V()], ankle: [V(), V()] };
+  root.userData.joints = joints;
+
   function update(S, inp, dt){
     const air = S.air && S.crashT <= 0, k = 1 - Math.exp(-dt/(legacy ? 0.08 : 0.2));
     const name = air && S.trick ? TRICK_OF[S.trick] : null, amt = name ? (S.trickAmt ?? 1) : 0;
@@ -302,15 +308,18 @@ export function buildBikeRider(frameMat, opts = {}){
       if (give > 1e-3){ ht.lerp(shoulder[i], give * 0.16); ht.y -= give * 0.05; }
       ik(shoulder[i], ht, L.upper, L.fore, V(sx*0.8, -0.3, 0.5), mid, end); place(seg[i ? 'upperR' : 'upperL'], shoulder[i], mid); place(seg[i ? 'foreR' : 'foreL'], mid, end);
       hand[i].position.copy(end); hand[i].quaternion.setFromUnitVectors(V(0,0,-1), end.clone().sub(mid).normalize());
+      joints.shoulder[i].copy(shoulder[i]); joints.elbow[i].copy(mid); joints.wrist[i].copy(end);
       // foot target: pedal, blended toward the pose's free-foot position
       const ft = tmp.pedal[i].clone(); let fw = 0; const free = V();
       for (const key of ['nofooter','superman','cancan','nacnac','tailwhip']){ const P = POSES[key], w = W[key]; if (w > 1e-3 && P.feet[i]){ free.addScaledVector(P.feet[i], w); fw += w; } }
       if (fw > 0) ft.lerp(free.multiplyScalar(1/fw), Math.min(1, fw));
       if (give > 1e-3){ ft.y += give * 0.07; ft.z -= give * 0.045; }
       ik(hipJ[i], ft, L.thigh, L.shin, V(sx*0.45, 0.15, -1), mid, end); place(seg[i ? 'thighR' : 'thighL'], hipJ[i], mid); place(seg[i ? 'shinR' : 'shinL'], mid, end);
+      joints.hipJ[i].copy(hipJ[i]); joints.knee[i].copy(mid); joints.ankle[i].copy(end);
       kneePad[i].position.copy(mid).add(V(0, -0.04, -0.05)); kneePad[i].quaternion.copy(seg[i ? 'shinR' : 'shinL'].quaternion);
       foot[i].position.copy(end).add(V(0, -0.06, 0)); foot[i].rotation.set(fw > 0.3 ? -0.6*Math.min(1, fw) : 0, 0, 0); }
     root.rotation.x = tilt; root.rotation.z = pw*0.07*Math.sin(-crankA);   // bike rocks side to side under a standing rider   // tuck no-hander: bike pulled up into the lap
+    joints.hip.copy(hip); joints.neck.copy(neck); joints.head.copy(head.position); joints.torsoQ.copy(torso.quaternion);
   }
   for (const k of ['frame','jersey','helmet']) patternize(M[k]);
   const armLen = RA.clone().sub(BB).length();
@@ -322,5 +331,7 @@ export function buildBikeRider(frameMat, opts = {}){
     [].concat(o.material).forEach(m => m && matSet.add(m)); });
   const stats = { triangles: Math.round(triangles), riderTriangles: Math.round(triangles - bikeTris), bikeTriangles: Math.round(bikeTris), materials: matSet.size, legacy };
   const parts = { torso, head, upperL: seg.upperL, upperR: seg.upperR, foreL: seg.foreL, foreR: seg.foreR, thighL: seg.thighL, thighR: seg.thighR, shinL: seg.shinL, shinR: seg.shinR, handL: hand[0], handR: hand[1], footL: foot[0], footR: foot[1], kneeL: kneePad[0], kneeR: kneePad[1] };
-  return { root, wheels, update, setSusp, head, parts, POSES, TRICK_OF, M, bean, stats, crank: () => crankA, steer: () => steerSm, grips: GRIP, steerG, frameG };
+  const api = { root, wheels, update, setSusp, head, parts, POSES, TRICK_OF, M, bean, stats, crank: () => crankA, steer: () => steerSm, grips: GRIP, steerG, frameG };
+  if (!opts.noModel) mountRideModels(api, opts);
+  return api;
 }
