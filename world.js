@@ -262,7 +262,8 @@ for (const tr of trails){
           if (kk === 'goblin') f.goblin = true; if (kk === 'stratos') f.stratos = true; break; }
         case 'jumps':    f = [() => bigTable(), () => A('double', 2.4, PROF.double(1.5, 4.5, 2.2, 5)), () => hip(1.4), () => A('stepup', 2.4, PROF.stepup(1.2, 4.5, 1.8, 1.6, 3, 5)), () => A('gap', 2.4, PROF.gap(1.5, 4.5, 2.5, 6)), () => A('table', 2.4, PROF.table(1.4, 4.5, 3.5, 4.5))][k%6](); break;
       }
-      k++; i += (tr.kind === 'tech' ? 0 : Math.round(spacing/2)) + Math.round((f.L0 || f.L)/2); continue;
+      // Tech lines: one extra sample (~2 m) so consecutive rock gardens do not stack.
+      k++; i += (tr.kind === 'tech' ? 1 : Math.round(spacing/2)) + Math.round((f.L0 || f.L)/2); continue;
     }
     i += 3;
   }
@@ -350,13 +351,21 @@ if (!RAMP) { const d = PARK.dir, yaw = Math.atan2(-d[0], -d[1]), sx = -d[1], sz 
   // pump-track loop: one continuous packed oval. Rollers and berms rise out of the tread, so the surface never drops back to the flat pad.
   { const cx = PARK.x + sx*56, cz = PARK.z + sz*56, A = 28, B = 10, N = 40;
     const at = a => [cx + d[0]*A*Math.cos(a) + sx*B*Math.sin(a), cz + d[1]*A*Math.cos(a) + sz*B*Math.sin(a)];
-    for (let k = 0; k < N; k++){ const a0 = k/N*Math.PI*2, a1 = (k+1)/N*Math.PI*2, mid = (a0+a1)/2;
+    for (let k = 0; k < N; k++){ const a0 = k/N*Math.PI*2, a1 = (k+1)/N*Math.PI*2;
       const [x, z] = at(a0), [x2, z2] = at(a1), chord = Math.hypot(x2-x, z2-z), yaw = Math.atan2(-(x2-x), -(z2-z));
-      const tight = Math.abs(Math.cos(mid)), peak = 0.16 + (1-tight)*0.62, bank = tight > 0.4 ? 0.2 + tight*1.25 : 0.06;
       const fdx = -Math.sin(yaw), fdz = -Math.cos(yaw), side = ((fdz)*((x+x2)/2-cx) + (-fdx)*((z+z2)/2-cz)) >= 0 ? 1 : -1;
-      const len = chord + 1.2;
-      const f = addFeature('roller', x, z, yaw, 2.55, {L: len, p: (t, us) => { if (t < 0 || t > len) return 0; const u = Math.min(1, Math.max(0, t/chord));
-        return 0.14 + peak*Math.sin(Math.PI*u)**2 + bank*Math.max(0, Math.min(1, (side*us + 0.3)/2.3)); }}, -1);
+      // Short overlap so the pieces meet on the corner without stacking a second roller.
+      const len = chord + 0.6;
+      const f = addFeature('roller', x, z, yaw, 2.9, {L: len, p: (t, us) => {
+        if (t < 0 || t > len) return 0;
+        const u = Math.min(1, Math.max(0, t / Math.max(0.2, chord)));
+        const ang = a0 + (a1 - a0) * Math.min(1, t / Math.max(0.2, chord));
+        const tight = Math.abs(Math.cos(ang));
+        // Straights keep rollers. Berms are only the smooth bank.
+        const peak = tight > 0.35 ? 0 : 0.16 + (1 - tight) * 0.62;
+        const bank = 0.08 + tight * tight * 1.3;
+        return 0.14 + peak * Math.sin(Math.PI * u) ** 2 + bank * Math.max(0, Math.min(1, (side * us + 0.3) / 2.3));
+      }}, -1);
       f.park = 'Pump Track'; f.groom = true; f.pump = true; }
     PARK.pump = {x:cx, z:cz, A, B}; } }
 // ---------- main lobby: a flat concrete skate-plaza where every ride starts ----------
@@ -437,13 +446,18 @@ export function rockContact(b, x, z){
 function fillGarden(f){
   const rnd = mulberry(Math.round(f.x*31 + f.z*17) + 11); f.p = () => 0; f.boulders = [];
   const at = (t, us) => [f.x + f.dx*t + f.dz*us, f.z + f.dz*t - f.dx*us];
-  const stepT = 0.8, stepU = 0.8;
+  // Dirt rut down the middle (|us| < 0.55, including each rock's own radius) and
+  // at least 1.5 m between rocks along the trail, so a wheelbase is not perched on a peak.
+  const stepT = 1.5, stepU = 0.8, RUT = 0.55;
   for (let t = 0.4; t < f.L - 0.4; t += stepT) for (let us = -f.hw + 0.3; us <= f.hw - 0.3; us += stepU){
-    if (rnd() < 0.02 && Math.abs(us) > 0.55) continue;
-    const tt = t + (rnd() - 0.5) * 0.16, uu = Math.abs(us) < stepU * 0.5 ? (rnd() - 0.5) * 0.12 : us + (rnd() - 0.5) * 0.16;
+    if (Math.abs(us) < RUT) continue;
+    if (rnd() < 0.02 && Math.abs(us) > RUT) continue;
+    const tt = t, uu = us + (rnd() - 0.5) * 0.12;
+    if (Math.abs(uu) < RUT) continue;
     const edge = Math.min(1, Math.abs(uu) / f.hw);
     const h = Math.abs(uu) < 1.35 ? 0.12 + rnd() * 0.08 : 0.18 + rnd() * 0.1 + edge * 0.06;
     const r = Math.abs(uu) < 1.35 ? 0.85 + rnd() * 0.16 : 0.7 + rnd() * 0.16;
+    if (Math.abs(uu) < RUT + r) continue;
     const [x, z] = at(tt, uu);
     f.boulders.push({ x, z, t: tt, us: uu, h, r, big: false, ang: true, rot: rnd() * 6.28, f });
   }
@@ -452,6 +466,27 @@ function fillGarden(f){
     const t = (k + 0.5) / NB * f.L, us = side * (f.hw + 3.6);
     const [x, z] = at(t, us);
     f.boulders.push({ x, z, t, us, h, r, big: true, ang: true, rot: rnd() * 1.57, f });
+  }
+  // On a bend the feature frame drifts off the trail. Drop any small rock whose
+  // square can still cover the riding line.
+  if (f.trail >= 0 && trails[f.trail]){
+    const tr = trails[f.trail];
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < tr.pts.length; i++){ const d = (tr.pts[i][0] - f.x) ** 2 + (tr.pts[i][1] - f.z) ** 2; if (d < bd){ bd = d; bi = i; } }
+    const i0 = Math.max(0, bi - 30), i1 = Math.min(tr.pts.length - 2, bi + Math.ceil(f.L) + 30);
+    f.boulders = f.boulders.filter(b => {
+      if (b.big) return true;
+      let best = 1e9;
+      for (let i = i0; i <= i1; i++){
+        const a = tr.pts[i], c = tr.pts[i + 1];
+        const ex = c[0] - a[0], ez = c[1] - a[1], L2 = ex * ex + ez * ez || 1;
+        let u = ((b.x - a[0]) * ex + (b.z - a[1]) * ez) / L2;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const d = Math.hypot(b.x - (a[0] + ex * u), b.z - (a[1] + ez * u));
+        if (d < best) best = d;
+      }
+      return best >= b.r * 1.42 + 0.7;
+    });
   }
   BOULDERS.push(...f.boulders);
 }
@@ -503,7 +538,8 @@ export function parkLayoutTag(){
 export function layoutTag(trailId){
   let h = 2166136261;
   for (const f of features){ if (f.trail !== trailId) continue;
-    const s = `${f.kind}|${Math.round(f.x)}|${Math.round(f.z)}|${Math.round((f.L||0)*10)}|${f.hip?1:0}|${f.landed?1:0}`;
+    // Kind and position only. Length is left out so a longer landing does not split the board.
+    const s = `${f.kind}|${Math.round(f.x)}|${Math.round(f.z)}`;
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); }
   return (h >>> 0).toString(36).slice(0, 6);
 }
@@ -514,49 +550,164 @@ function approachMs(f){
   if (f.mega) return 16;
   return {green:8, blue:11, black:13, dblack:15, pro3:15}[tr && tr.diff] || (f.park ? 11 : 10);
 }
-for (const f of features){
-  if (f.mega || f.canyon || f.boulders || f.rollin || f.handLand || f.lobby || !LAND_KIND.has(f.kind)) continue;   // lobby tables land on their own deck
-  const old = f.p, oldL = f.L, v = approachMs(f);
-  let lipT = 0, lipH = -1;
-  for (let i = 1; i <= 36; i++){ const t = oldL*i/36*0.8, h = old(t, 0); if (h >= lipH){ lipH = h; lipT = t; } }
-  if (lipH < 0.7) continue;
-  const face = Math.max(0.08, (old(lipT, 0) - old(Math.max(0, lipT - 0.5), 0))/0.5);
-  let grade = 0.08; { const tr = trails[f.trail]; if (tr){ let bi = 0, bd = 1e9; for (let i = 0; i < tr.pts.length; i += 3){ const d = (tr.pts[i][0]-f.x)**2 + (tr.pts[i][1]-f.z)**2; if (d < bd){ bd = d; bi = i; } }
-    const j = Math.min(tr.pts.length - 1, bi + 10); grade = Math.max(0, (tr.h[bi] - tr.h[j]) / Math.max(4, (j - bi)*2)); } }
-  let lo = 1e9, hi = 0;
-  for (const spd of [v*0.75, v, Math.min(17, v*1.2)]){
-    const vy = face*spd + 0.45;
-    let hit = lipT + spd*2.2;
-    for (let t = 0.1; t < 3.4; t += 0.02){
-      const dist = lipT + spd*t;
-      const y = lipH + vy*t - 0.5*9.81*t*t + grade*spd*t;
-      const gnd = dist <= oldL ? old(dist, 0) : 0;
-      if (y <= gnd + 0.05){ hit = dist; break; }
-    }
-    lo = Math.min(lo, hit); hi = Math.max(hi, hit);
+const G_AIR_LAND = 9.81 * 1.35, POP_DJ = 2.62, LAND_SLOPE_CAP = Math.tan(30 * Math.PI / 180);
+// First crest over the whole jump. A later higher knuckle is not the lip.
+function firstCrest(p, L){
+  let peak = 0, peakT = 0;
+  const n = Math.max(24, Math.ceil(L / 0.25));
+  for (let i = 1; i <= n; i++){
+    const t = Math.min(L, L * i / n), h = p(t, 0);
+    if (h + 0.02 >= peak){ if (h > peak){ peak = h; peakT = t; } }
+    else if (peak > 0.2 && h < peak - 0.15) break;
   }
-  let deckEnd = lipT;
-  for (let t = lipT; t < oldL; t += 0.35) if (old(t, 0) > lipH*0.72) deckEnd = t;
-  const drop = Math.tan(30*Math.PI/180);
-  // The ramp starts just before the shortest flight and is still descending at the longest one.
-  // A ramp that begins at the lip runs out of height in a couple of metres and the rider cases beyond it.
-  const start = Math.max(deckEnd + 0.3, lo - 1.5);
-  let end = Math.max(start + 4, hi + 2);
-  let h0 = Math.min(2.2, Math.max(1.1, drop * Math.min(8, end - start)));
-  end = Math.min(end, start + h0 / drop + 0.5);
-  if (end <= start + 1) continue;
-  f.p = (t, us) => {
-    const base = t <= oldL ? old(Math.min(Math.max(t, 0), oldL), us) : 0;
-    if (t <= deckEnd || t > end) return base;
-    // Ride up onto the landing over a few metres. A step would be a wall and the head would hit it.
-    if (t < start){ const u = Math.max(0, (t - (start - h0/0.55)) / (h0/0.55)); return Math.max(base, h0 * Math.min(1, u)); }
-    const ramp = Math.max(0, h0 - drop * (t - start));
-    return Math.max(base, ramp);
+  return { lipH: peak, lipT: peakT };
+}
+function faceGradeOf(p, lipT){
+  let face = 0.08;
+  for (let t = 0.5; t <= lipT + 0.01; t += 0.25){
+    const g = (p(t, 0) - p(Math.max(0, t - 0.5), 0)) / 0.5;
+    if (g > face && g < 1.15) face = g;
+  }
+  return face;
+}
+// Shared by the trail pass and the level editor. Never builds above the lip, never fills a gap,
+// and only lengthens the downslope when a fast lip-pop would land flatter than -0.18.
+export function shapeLanding(f, opt = {}){
+  if (!f || typeof f.p !== 'function' || !(f.L > 1)) return f;
+  if (f.mega || f.canyon || f.boulders || f.rollin || f.handLand) return f;
+  const old = f.p, oldL = f.L;
+  const crest = firstCrest(old, oldL);
+  if (crest.lipH < (opt.minLip ?? 0.35)) return f;
+  const { lipH, lipT } = crest;
+  let designedMax = lipH;
+  for (let t = 0; t <= oldL; t += 0.25) designedMax = Math.max(designedMax, old(Math.min(t, oldL), 0));
+  const face = faceGradeOf(old, lipT);
+  const v = opt.speed || approachMs(f);
+  const fast = Math.min(20, Math.max(v * 1.25, v + 2.5));
+  const small = lipH < 0.62;
+  const vyCap = small ? Math.sqrt(2 * G_AIR_LAND * Math.max(0.12, lipH * 1.35)) : 80;
+  const vy = Math.min(vyCap, Math.max(0, face * fast * (small ? 0.5 : 0.9))) + (opt.pop ?? POP_DJ);
+  const surf = (dist) => {
+    const x = f.x + (f.dx || 0) * dist, z = f.z + (f.dz || 0) * dist;
+    const th = terrainH(x, z);
+    const fh = dist >= 0 && dist <= oldL ? old(dist, 0) : 0;
+    return th + Math.min(lipH, Math.max(0, fh));
   };
-  f.L = Math.max(oldL, end);
-  f.landed = true;
+  const y0 = surf(lipT);
+  let td = lipT + fast * 1.2, tdSlope = 0, hit = false;
+  for (let t = 0.08; t < 4.2; t += 0.02){
+    const dist = lipT + fast * t;
+    const y = y0 + vy * t - 0.5 * G_AIR_LAND * t * t;
+    const g = surf(dist);
+    if (y <= g + 0.04){
+      td = dist; tdSlope = (surf(dist + 1.2) - g) / 1.2; hit = true; break;
+    }
+  }
+  const flat = !hit || tdSlope > -0.18;
+  let deckEnd = lipT, hole = false, holeAt = lipT;
+  for (let t = lipT; t <= oldL + 1e-6; t += 0.25){
+    const h = old(Math.min(t, oldL), 0);
+    if (!hole && t > lipT + 0.25 && h < lipH * 0.35){ hole = true; holeAt = t; break; }
+    if (h > lipH * 0.72) deckEnd = t;
+    else if (t > lipT + 0.45) break;
+  }
+  let knuckle = deckEnd, knuckleH = Math.min(lipH, Math.max(0.05, old(Math.min(deckEnd, oldL), 0) || lipH));
+  if (hole){
+    let landPeak = 0, landPeakT = holeAt;
+    for (let t = holeAt; t <= oldL; t += 0.25){
+      const h = old(Math.min(t, oldL), 0);
+      if (h + 0.02 >= landPeak){ if (h > landPeak){ landPeak = h; landPeakT = t; } }
+      else if (landPeak > 0.15 && h < landPeak - 0.12) break;
+    }
+    knuckle = landPeak > 0.15 ? landPeakT : oldL;
+    knuckleH = Math.min(designedMax, landPeak > 0.15 ? landPeak : lipH * 0.85);
+  }
+  if (!flat) return f;
+  let room = opt.room != null ? opt.room : 1e9;
+  if (opt.room == null){
+    for (const o of features){
+      if (o === f) continue;
+      if (!(LAND_KIND.has(o.kind) || o.kind === 'berm')) continue;
+      const rel = (o.x - f.x) * f.dx + (o.z - f.z) * f.dz;
+      const lat = Math.abs((o.x - f.x) * f.dz - (o.z - f.z) * f.dx);
+      if (rel > lipT + 1 && lat < f.hw + (o.hw || 2) + 1) room = Math.min(room, rel - 6);
+    }
+  }
+  if (f.trail >= 0 && trails[f.trail]){
+    const tr = trails[f.trail], angLim = 10 * Math.PI / 180;
+    const near = (x, z) => { let bi = 0, bd = 1e9; for (let i = 0; i < tr.pts.length; i++){ const d = (tr.pts[i][0] - x) ** 2 + (tr.pts[i][1] - z) ** 2; if (d < bd){ bd = d; bi = i; } } return { d: Math.sqrt(bd), yaw: tr.yaw[bi] }; };
+    let keep = 0;
+    for (let t = 0; t <= Math.max(oldL, td + 3) + 1e-6; t += 0.5){
+      const n = near(f.x + f.dx * t, f.z + f.dz * t);
+      const ang = Math.atan2(Math.sin(Math.atan2(-f.dx, -f.dz) - n.yaw), Math.cos(Math.atan2(-f.dx, -f.dz) - n.yaw));
+      if (n.d > W + 0.15 || Math.abs(ang) > angLim) break;
+      keep = t;
+    }
+    if (keep > 3) room = Math.min(room, keep);
+  }
+  let end = Math.min(room, td + 3);
+  if (!(end > knuckle + 1)) return f;
+  const length = Math.max(1, end - knuckle);
+  const slope = Math.min(LAND_SLOPE_CAP, knuckleH / length);
+  const rampEnd = knuckle + knuckleH / slope;
+  f.p = (t, us) => {
+    if (t < 0 || t > rampEnd + 0.02) return 0;
+    if (t <= lipT) return Math.min(lipH, Math.max(0, old(Math.min(t, oldL), us)));
+    if (t < knuckle){
+      const base = t <= oldL ? old(t, us) : 0;
+      return Math.min(designedMax, Math.max(0, base));
+    }
+    return Math.max(0, Math.min(designedMax, knuckleH - slope * (t - knuckle)));
+  };
+  f.L = rampEnd;
+  if (!f.lobby) f.landed = true;
   featRetarget(f);
-  landingFixes.push(f);
+  if (!f.editor) landingFixes.push(f);
+  return f;
+}
+// Lobby tables keep their lip, step and deck. Only the tail gets longer, and never steeper than 0.40.
+function extendLobbyTail(f){
+  if (!f.lobby || f.kind !== 'table' || typeof f.p !== 'function') return f;
+  const old = f.p, oldL = f.L;
+  let peak = 0, peakT = 0;
+  for (let t = 0; t <= oldL; t += 0.05){ const h = old(t, 0); if (h > peak){ peak = h; peakT = t; } }
+  let t = peakT;
+  while (t < oldL && old(t, 0) > peak - 0.02) t += 0.05;
+  const stepH = old(Math.min(oldL, t + 0.15), 0);
+  let flatEnd = t;
+  for (let u = t; u <= oldL; u += 0.05){
+    if (Math.abs(old(Math.min(oldL, u), 0) - stepH) < 0.03) flatEnd = u;
+    else if (u > t + 0.4) break;
+  }
+  if (flatEnd - t < 2.4) return f;
+  let end = flatEnd + Math.max(oldL - flatEnd, 6, stepH * Math.PI / (2 * 0.4));
+  while (end > flatEnd + 1.2 && !inLobby(f.x + f.dx * end, f.z + f.dz * end)) end -= 0.4;
+  const landLen = end - flatEnd;
+  if (!(landLen > 1) || stepH * Math.PI / (2 * landLen) > 0.4) return f;
+  const D = stepH;
+  f.p = (tt, us) => {
+    if (tt <= flatEnd) return old(Math.min(Math.max(tt, 0), oldL), us);
+    if (tt > end) return 0;
+    return D * 0.5 * (1 + Math.cos(Math.PI * (tt - flatEnd) / landLen));
+  };
+  f.L = end;
+  featRetarget(f);
+  return f;
+}
+function widenJumps(){
+  for (const f of features){
+    if (f.lobby && f.kind === 'table'){ f.hw += 0.45; featRetarget(f); continue; }
+    if (!LAND_KIND.has(f.kind) || f.rollin || f.boulders) continue;
+    if (f.trail >= 0 || f.park){ f.hw += 1; featRetarget(f); }
+  }
+}
+function applyLandings(){
+  widenJumps();
+  for (const f of features){
+    if (f.lobby && f.kind === 'table'){ extendLobbyTail(f); continue; }
+    if (f.mega || f.canyon || f.boulders || f.rollin || f.handLand || !LAND_KIND.has(f.kind)) continue;
+    shapeLanding(f);
+  }
 }
 // Hips and long landings were aimed off the tread. Point every trail jump down the trail and cut it where the centreline leaves the corridor.
 function seatJumps(){
@@ -567,13 +718,15 @@ function seatJumps(){
     const near = (x, z) => { let bi = 0, bd = 1e9; for (let i = 0; i < tr.pts.length; i++){ const d = (tr.pts[i][0] - x) ** 2 + (tr.pts[i][1] - z) ** 2; if (d < bd){ bd = d; bi = i; } } return { d: Math.sqrt(bd), yaw: tr.yaw[bi] }; };
     const o = near(f.x, f.z);
     f.yaw = o.yaw; f.dx = -Math.sin(o.yaw); f.dz = -Math.cos(o.yaw); f.hip = 0;
-    let keep = 0;
+    let keep = 0, left = false;
     for (let t = 0; t <= f.L + 1e-6; t += 0.5){
       const n = near(f.x + f.dx * t, f.z + f.dz * t);
-      if (n.d > W + 0.15 || Math.abs(wrap(Math.atan2(-f.dx, -f.dz) - n.yaw)) > angLim * 0.92) break;
+      if (n.d > W + 0.15 || Math.abs(wrap(Math.atan2(-f.dx, -f.dz) - n.yaw)) > angLim * 0.92){ left = true; break; }
       keep = t;
     }
-    if (keep >= 3 && keep < f.L - 0.25){
+    // Only cut when the trail really bends away. Stopping at the feature's own length is not a bend.
+    // Hand-shaped rock drops keep the old cut so their lips stay as designed.
+    if ((left || f.handLand) && keep >= 3 && keep < f.L - 0.25){
       // Cut at a bend, the ramp would stop mid-face as a cliff, and that edge rode like a lip.
       // Ease the last couple of metres back down to the tread instead. If the cut took the real lip
       // with it (the first crest is in the eased part or beyond), what is left is not a lip at all.
@@ -595,6 +748,7 @@ function seatJumps(){
   }
 }
 seatJumps();
+applyLandings();
 // Packed tread through the dirt-jump lines and the paths that join them. Heights are a max, so the ribbon shows in the gaps and the jumps stay on top of it.
 function groomPark(){
   if (RAMP || !PARK.lines) return;
@@ -1130,40 +1284,11 @@ function bounds(f){
   f.minx = Math.min(f.x, f.x + f.dx * f.L) - f.hw - 2; f.maxx = Math.max(f.x, f.x + f.dx * f.L) + f.hw + 2;
   f.minz = Math.min(f.z, f.z + f.dz * f.L) - f.hw - 2; f.maxz = Math.max(f.z, f.z + f.dz * f.L) + f.hw + 2;
 }
-// Same landing ramp the trail jumps get: a slope that is still descending where a normal speed lands.
+// Editor jumps use the same landing helper as the mountain.
 export function fitLanding(f, speed = 9){
-  if (!f || typeof f.p !== 'function' || !(f.L > 1)) return f;
-  const old = f.p, oldL = f.L, v = speed;
-  let lipT = 0, lipH = -1;
-  for (let i = 1; i <= 36; i++){ const t = oldL * i / 36 * 0.8, h = old(t, 0); if (h >= lipH){ lipH = h; lipT = t; } }
-  if (lipH < 0.55) return f;
-  const face = Math.max(0.08, (old(lipT, 0) - old(Math.max(0, lipT - 0.5), 0)) / 0.5);
-  const grade = 0.05;
-  let lo = 1e9, hi = 0;
-  for (const spd of [v * 0.75, v, Math.min(16, v * 1.15)]){
-    const vy = face * spd + 0.45; let hit = lipT + spd * 2.2;
-    for (let t = 0.1; t < 3.2; t += 0.02){
-      const dist = lipT + spd * t, y = lipH + vy * t - 0.5 * 9.81 * t * t + grade * spd * t;
-      const gnd = dist <= oldL ? old(dist, 0) : 0;
-      if (y <= gnd + 0.05){ hit = dist; break; }
-    }
-    lo = Math.min(lo, hit); hi = Math.max(hi, hit);
-  }
-  let deckEnd = lipT;
-  for (let t = lipT; t < oldL; t += 0.35) if (old(t, 0) > lipH * 0.72) deckEnd = t;
-  const drop = Math.tan(30 * Math.PI / 180);
-  const start = Math.max(deckEnd + 0.3, lo - 1.5);
-  let end = Math.max(start + 4, hi + 2);
-  let h0 = Math.min(2.2, Math.max(1.1, drop * Math.min(8, end - start)));
-  end = Math.min(end, start + h0 / drop + 0.5);
-  if (end <= start + 1) return f;
-  f.p = (t, us) => {
-    const base = t <= oldL ? old(Math.min(Math.max(t, 0), oldL), us) : 0;
-    if (t <= deckEnd || t > end) return base;
-    if (t < start){ const u = Math.max(0, (t - (start - h0 / 0.55)) / (h0 / 0.55)); return Math.max(base, h0 * Math.min(1, u)); }
-    return Math.max(base, Math.max(0, h0 - drop * (t - start)));
-  };
-  f.L = Math.max(oldL, end); f.landed = true; bounds(f); return f;
+  if (!f) return f;
+  f.editor = true;
+  return shapeLanding(f, { speed });
 }
 export function aimOnTrail(f, pts, halfW = 2.4){
   if (!f || !pts || pts.length < 2) return f;

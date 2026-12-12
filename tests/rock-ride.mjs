@@ -62,7 +62,8 @@ try {
     const runs=[4.5, 9, 14].map(ride);
     return { cover:{center:+(cHit/cN).toFixed(3), tread:+(wHit/wN).toFixed(3)}, runs, drops:window.__features.filter(f=>f.trail===tr.id && f.rockDrop).map(f=>+f.rockDrop.toFixed(2)), rolls:window.__features.filter(f=>f.trail===tr.id && f.rockRoll).length };
   })()`);
-  check('tread is mostly rock', out.cover.tread >= 0.85 && out.cover.center >= 0.85, JSON.stringify(out.cover));
+  check('shoulders stay rocky', out.cover.tread >= 0.3, JSON.stringify(out.cover));
+  check('center rut is mostly dirt', out.cover.center <= 0.45, JSON.stringify(out.cover));
   check('has rock drops in range', out.drops.length >= 2 && out.drops.every(h => h >= 0.5 && h <= 1.5), JSON.stringify(out.drops));
   check('has rock rolls', out.rolls >= 2, String(out.rolls));
   for (const r of out.runs) check('ride '+r.target+' m/s finishes', r.done, JSON.stringify(r));
