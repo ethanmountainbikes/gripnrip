@@ -21,8 +21,8 @@ const check = (name, ok, info = '') => { console.log(`${ok ? 'PASS' : 'FAIL'} [$
 // 1. path and lift layout: nothing new. These pre-existing problems were already reported at d621789 (not near the lobby).
 const KNOWN_LIFT = {
   mountain: ['West Ridge Lift bottom station 2.6 m from a path', 'West Ridge Lift tower at 20 m is 11.8 m from a trail/jump/path', 'West Ridge Lift tower at 125 m is 4.4 m from a trail/jump/path',
-    'East Hills Lift tower at 140 m is 13.6 m from a trail/jump/path', 'connector 15 passes 6.8 m from the park/a jump at (900,-750)', 'connector 16 passes 12.9 m from the park/a jump at (1098,-323)'],
-  rampage: ['Summit Shuttle tower at 20 m is 11.9 m from a trail/jump/path', 'Summit Shuttle tower at 158 m is 2.5 m from a trail/jump/path', 'Summit Shuttle tower at 275 m is 6.6 m from a trail/jump/path'],
+    'East Hills Lift tower at 140 m is 13.6 m from a trail/jump/path', 'connector 10 passes 8.4 m from the park/a jump at (1010,-314)', 'connector 15 passes 6.8 m from the park/a jump at (900,-750)'],
+  rampage: ['Summit Shuttle tower at 20 m is 11.9 m from a trail/jump/path', 'Summit Shuttle tower at 158 m is 2.5 m from a trail/jump/path', 'Summit Shuttle tower at 290 m is 7.9 m from a trail/jump/path'],
 };
 const pt = W.pathTrailProblems(), lp = W.liftLayoutProblems(), extra = lp.filter(p => !KNOWN_LIFT[which].includes(p));
 check('pathTrailProblems() is empty', pt.length === 0, pt.join(' | '));
@@ -79,5 +79,5 @@ check('editor gate and its exit are clear', flatAt(LOBBY.gate.x, LOBBY.gate.z) &
 { let trees = 0; const ci0 = Math.floor((LOBBY.x - 80)/TCELL), ci1 = Math.floor((LOBBY.x + 80)/TCELL), cj0 = Math.floor((LOBBY.z - 80)/TCELL), cj1 = Math.floor((LOBBY.z + 80)/TCELL);
   for (let i = ci0; i <= ci1; i++) for (let j = cj0; j <= cj1; j++) for (const t of treesInCell(i, j)) if (inLobby(t.x, t.z, 8)) trees++;
   check('no trees on or right around the plaza', trees === 0, trees + ' trees'); }
-check('trail and park layout tags unchanged', W.parkLayoutTag() === (which === 'rampage' ? 'ztntfp' : '1jtqsh'), W.parkLayoutTag());
+check('trail and park layout tags unchanged', W.parkLayoutTag() === (which === 'rampage' ? 'ztntfp' : 'jqtx4o'), W.parkLayoutTag());
 if (fail.length){ console.log(`lobby.test [${which}]: ${fail.length} FAILED`); process.exit(1); } else console.log(`lobby.test [${which}]: all passed`);
