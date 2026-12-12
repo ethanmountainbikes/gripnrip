@@ -1,0 +1,66 @@
+{
+  "name": "gripnrip",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Grip 'N Rip desktop shell (unsigned Electron)",
+  "author": "David Nguyen",
+  "main": "main.js",
+  "scripts": {
+    "stage": "node stage.mjs",
+    "start": "electron .",
+    "dist:linux": "node stage.mjs && electron-builder --linux dir --x64",
+    "dist:win": "node stage.mjs && electron-builder --win dir --x64",
+    "dist:mac": "node stage.mjs && electron-builder --mac dir --universal"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "dev.gripnrip.game",
+    "productName": "Grip 'N Rip",
+    "executableName": "GripNRip",
+    "asar": true,
+    "npmRebuild": false,
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "staged",
+        "to": "game"
+      }
+    ],
+    "linux": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "win": {
+      "signAndEditExecutable": false,
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["x64"]
+        }
+      ]
+    },
+    "mac": {
+      "identity": null,
+      "category": "public.app-category.games",
+      "target": [
+        {
+          "target": "dir",
+          "arch": ["universal"]
+        }
+      ]
+    }
+  }
+}

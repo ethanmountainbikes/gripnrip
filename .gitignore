@@ -1,2 +1,6 @@
 server/node_modules/
 server/.wrangler/
+desktop/node_modules/
+desktop/dist/
+desktop/staged/
+itch-launch/

@@ -6,6 +6,12 @@ A low-poly open-world mountain-bike game in the browser, inspired by Descenders 
 
 **Play:** https://ethanmountainbikes.github.io/gripnrip/
 
+## Desktop
+
+Windows and Mac builds are an Electron shell in `desktop/` (unsigned). They load these same files from an `app://` origin, including the three.js r160 copy in `vendor/three` and the fonts in `fonts/`. From `desktop/`: `npm install` then `npm start`. Packaging notes and the itch download-page text are in `desktop/ITCH.md`.
+
+A desktop install does not see the browser's saves. In the browser game, open Settings → Cloud Save and write down the code. In the desktop app, Settings → Cloud Save → Restore with code.
+
 ## Controls (Descenders default Xbox layout)
 
 | Action | Xbox controller | PlayStation | Keyboard |
