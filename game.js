@@ -1102,7 +1102,8 @@ function step(dt, inp){
     const crestG = (inp.counter && !hopNow) ? G*2.2 : G*1.15;   // counter-pump (RS up, and not the hop itself) keeps you glued over rollers
     // small boulders: wheels follow the real rock shape; each climb costs speed and jolts the bike, never launches
     const rockH = featH(nx, nz) - featBase(nx, nz), onRock = rockH > 0.005 || (featH(S.x, S.z) - featBase(S.x, S.z)) > 0.005;
-    if (onRock){ const climb = Math.max(0, ng - S.y); S.speed = Math.max(0, S.speed - climb*(2.2 + S.speed*0.25)); S.suspV = (S.suspV||0) + climb*25; S.jolt = Math.min(1, (S.jolt||0) + climb*4);
+    // Rocks slow you to a crawl but never pin you: pedaling or rolling downhill keeps at least walking pace (Rock Garden stuck bug off the rut).
+    if (onRock){ const climb = Math.max(0, ng - S.y), rockFloor = (inp.pedal > 0.1 || slope < -0.02) ? Math.min(S.speed, 1.5) : 0; S.speed = Math.max(rockFloor, S.speed - climb*(2.2 + S.speed*0.25)); S.suspV = (S.suspV||0) + climb*25; S.jolt = Math.min(1, (S.jolt||0) + climb*4);
       vyG = THREE.MathUtils.clamp(vyG, -2, 2); S.rockT = 0.25; }
     S.rockT = Math.max(0, (S.rockT||0) - dt);
     let crest = !S.wheelie && S.gf > 3 && S.landCool <= 0 && (S.lastVyG - vyG)/dt > crestG && S.speed > (onFace ? 2.2 : 4) && S.rockT <= 0;
