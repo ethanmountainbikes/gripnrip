@@ -34,7 +34,7 @@ try {
     const S = window.__game;
     return { gate, x: S.x, z: S.z, before, name: ed.doc().name, objects: ed.doc().objects.map(o => o.kind) };
   })()`);
-  check('test ride spawns at the start gate', placed.gate && Math.hypot(placed.x - (2400 + placed.gate.x), placed.z - (2400 + placed.gate.z)) < 1.5, JSON.stringify(placed));
+  check('test ride spawns at the start gate', placed.gate && Math.hypot(placed.x - (0 + placed.gate.x), placed.z - (2680 + placed.gate.z)) < 1.5, JSON.stringify(placed));
   check('the level has the placed objects', placed.objects.includes('start') && placed.objects.includes('jump') && placed.objects.includes('finish'), placed.objects.join(','));
   await ev(`document.getElementById('hud').style.display='none'`);
   await sleep(500);

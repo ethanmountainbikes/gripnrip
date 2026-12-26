@@ -1,6 +1,6 @@
 // Level editor. Builds on the same jump profiles, landing fit, and trail aim as the mountain.
 import { ADJ, NOUN, VERB, blankLevel, validateLevel, levelName, encodeLevel, decodeLevel, rateLevel, startGate, loadLocal, saveLocal, makeCode, publicCodeOk, ALPHA, DIFFS, STYLES } from './level.js';
-import { EDITOR_ORIGIN, loadEditorLevel, clearEditorLevel, fitLanding } from './world.js';
+import { EDITOR_ORIGIN, loadEditorLevel, clearEditorLevel, fitLanding, terrainH } from './world.js';
 import { MP_SERVER } from './net.js';
 
 const TOOLS = [
@@ -10,7 +10,7 @@ const TOOLS = [
 ];
 
 export function createEditor(api){
-  const { THREE, scene, toast, getS, placeAt, updateChunks } = api;
+  const { THREE, scene, toast, getS, placeAt, updateChunks, rebuildEditorGround, rebuildEditorMeshes } = api;
   let doc = blankLevel();
   let past = [], future = [];
   let tool = 'jump';
@@ -25,10 +25,10 @@ export function createEditor(api){
   rideBar.style.cssText = 'display:none;position:fixed;left:50%;bottom:12%;transform:translateX(-50%);z-index:40;background:rgba(16,20,16,.9);color:#f3e9d2;padding:8px 14px;border-radius:6px;font:700 18px "Barlow Condensed",sans-serif';
   rideBar.textContent = 'TEST RIDE  ·  Esc or the test-ride bind returns to the editor';
   document.body.appendChild(rideBar);
-  const pad = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshLambertMaterial({ color: 0xc4a574 }));
-  pad.rotation.x = -Math.PI / 2; pad.position.set(EDITOR_ORIGIN.x, 48, EDITOR_ORIGIN.z); group.add(pad);
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshLambertMaterial({ color: 0xc4a574, transparent: true, opacity: 0.18 }));
+  pad.rotation.x = -Math.PI / 2; pad.position.set(EDITOR_ORIGIN.x, 36.02, EDITOR_ORIGIN.z); group.add(pad);
   const cursorMesh = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 20), new THREE.MeshBasicMaterial({ color: 0xffe08a, side: THREE.DoubleSide }));
-  cursorMesh.rotation.x = -Math.PI / 2; cursorMesh.position.y = 48.3; group.add(cursorMesh);
+  cursorMesh.rotation.x = -Math.PI / 2; cursorMesh.position.y = 36.3; group.add(cursorMesh);
 
   function snapshot(){ past.push(JSON.stringify(doc)); if (past.length > 40) past.shift(); future = []; }
   function restore(raw){ doc = JSON.parse(raw); selected = -1; rebuild(); }
@@ -39,25 +39,26 @@ export function createEditor(api){
     const check = validateLevel(doc);
     if (!check.ok){ toast('This level is not valid'); return; }
     loadEditorLevel(doc);
+    if (rebuildEditorGround) rebuildEditorGround();
+    if (rebuildEditorMeshes) rebuildEditorMeshes();
     while (group.children.length > 2) group.remove(group.children[group.children.length - 1]);
-    const add = (mesh) => { mesh.position.y += 0.05; group.add(mesh); };
+    const add = (mesh) => { group.add(mesh); };
     const mat = (c) => new THREE.MeshLambertMaterial({ color: c });
-    for (const tr of doc.trails){
-      for (let i = 1; i < tr.pts.length; i++){
-        const a = tr.pts[i - 1], b = tr.pts[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 0.3) continue;
-        const m = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, len), mat(0x6a4328));
-        m.position.set(EDITOR_ORIGIN.x + (a[0] + b[0]) / 2, 48.1, EDITOR_ORIGIN.z + (a[1] + b[1]) / 2);
-        m.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]); add(m);
-      }
-    }
     doc.objects.forEach((o, i) => {
+      if (o.kind === 'jump' || o.kind === 'table' || o.kind === 'hip' || o.kind === 'drop' || o.kind === 'ramp'){
+        const ring = new THREE.Mesh(new THREE.RingGeometry(1.4, 1.7, 16), new THREE.MeshBasicMaterial({ color: i === selected ? 0xffe08a : 0x8a4b24, side: THREE.DoubleSide }));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(EDITOR_ORIGIN.x + o.x, terrainH(EDITOR_ORIGIN.x + o.x, EDITOR_ORIGIN.z + o.z) + 0.08, EDITOR_ORIGIN.z + o.z);
+        add(ring); return;
+      }
       const col = o.kind === 'start' ? 0x3ddc6a : o.kind === 'finish' ? 0xf0c040 : o.kind === 'tree' ? 0x2f6b32 : o.kind === 'rock' ? 0x8d867c : o.kind === 'log' ? 0x6b4a2a : 0x8a4b24;
       const s = o.size || 1;
-      const geo = o.kind === 'tree' ? new THREE.ConeGeometry(1.1 * s, 6 * s, 7) : o.kind === 'rock' ? new THREE.DodecahedronGeometry(1.1 * s) : o.kind === 'log' ? new THREE.BoxGeometry(0.7, 0.45, 5 * s) : new THREE.BoxGeometry(3.2 * s, Math.max(0.4, 1.1 * s), (o.kind === 'ramp' ? 9 : 6) * s);
-      const m = new THREE.Mesh(geo, mat(col));
-      m.position.set(EDITOR_ORIGIN.x + o.x, 48 + (o.kind === 'tree' ? 3 * s : Math.max(0.3, 0.5 * s)), EDITOR_ORIGIN.z + o.z);
+      const geo = o.kind === 'tree' ? new THREE.ConeGeometry(1.1 * s, 6 * s, 7) : o.kind === 'rock' ? new THREE.DodecahedronGeometry(1.1 * s) : o.kind === 'log' ? new THREE.CylinderGeometry(0.28 * s, 0.32 * s, 5 * s, 7) : new THREE.BoxGeometry(1.2, 2.2, 0.2);
+      const m = new THREE.Mesh(geo, mat(i === selected ? 0xffe08a : col));
+      const gy = terrainH(EDITOR_ORIGIN.x + o.x, EDITOR_ORIGIN.z + o.z);
+      m.position.set(EDITOR_ORIGIN.x + o.x, gy + (o.kind === 'tree' ? 3 * s : o.kind === 'log' ? 0.32 * s : 1.1), EDITOR_ORIGIN.z + o.z);
       m.rotation.y = o.yaw || 0;
-      if (i === selected) m.material = mat(0xffe08a);
+      if (o.kind === 'log') m.rotation.z = Math.PI / 2;
       add(m);
     });
     paint();
@@ -177,6 +178,7 @@ export function createEditor(api){
     riding = true; race = !!asRace; raceT = 0; ui.style.display = 'none'; rideBar.style.display = ''; group.visible = true;
     rideBar.textContent = asRace ? 'RACE  ·  Esc returns to the editor' : 'TEST RIDE  ·  Esc or the test-ride bind returns to the editor';
     const [x, z] = world(g.x, g.z);
+    if (rebuildEditorGround) rebuildEditorGround();
     updateChunks(x, z, 1e9, 200);
     placeAt(x, z, g.yaw || 0);
     const S = getS(); S.state = 'riding'; S.paused = false; S.run = null; S.free = null; S.editorRide = true; S.speed = 0;
@@ -253,21 +255,25 @@ export function createEditor(api){
     open = true; riding = false; group.visible = true; ui.style.display = '';
     const S = getS(); S.editor = true; S.editorRide = false; S.paused = true; S.state = 'riding'; S.run = null;
     if (api.closeMenu) api.closeMenu();
-    const [x, z] = world(cursor.x, cursor.z);
-    updateChunks(x, z, 1e9, 200);
+    const [x, z] = world(0, 0);
     rebuild();
+    if (rebuildEditorGround) rebuildEditorGround();
+    updateChunks(x, z, 1e9, 280);
+    placeAt(x, z, 0);
+    const S2 = getS(); S2.paused = true; S2.y = terrainH(x, z);
     toast('Level editor — ' + levelName(doc.name));
   }
   function close(){
     open = false; riding = false; group.visible = false; ui.style.display = 'none'; rideBar.style.display = 'none';
     clearEditorLevel();
+    if (rebuildEditorMeshes) rebuildEditorMeshes();
     const S = getS(); S.editor = false; S.editorRide = false;
     if (api.mainMenu) api.mainMenu();
   }
 
   function tick(dt, inp){
     if (!open) return;
-    cursorMesh.position.set(EDITOR_ORIGIN.x + cursor.x, 48.3, EDITOR_ORIGIN.z + cursor.z);
+    cursorMesh.position.set(EDITOR_ORIGIN.x + cursor.x, terrainH(EDITOR_ORIGIN.x + cursor.x, EDITOR_ORIGIN.z + cursor.z) + 0.12, EDITOR_ORIGIN.z + cursor.z);
     if (riding){ if (race) raceT += dt; watchFinish(); return; }
     const nx = (inp.lsx || 0), nz = (inp.lsy || 0);
     if (nx || nz){ cursor.x = Math.max(-160, Math.min(160, cursor.x + nx * 18 * dt)); cursor.z = Math.max(-160, Math.min(160, cursor.z + nz * 18 * dt)); }
@@ -316,7 +322,7 @@ export function createEditor(api){
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     const ray = new THREE.Raycaster(); ray.setFromCamera(ndc, api.camera());
     if (e.target && e.target.closest && e.target.closest('#editor')) return;
-    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -48);
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -36);
     const hit = new THREE.Vector3(); if (!ray.ray.intersectPlane(plane, hit)) return;
     const x = hit.x - EDITOR_ORIGIN.x, z = hit.z - EDITOR_ORIGIN.z;
     if (Math.hypot(x, z) > 170) return;
@@ -336,9 +342,10 @@ export function createEditor(api){
   function ownsCamera(){ return open && !riding; }
   function applyCamera(camera){
     const x = EDITOR_ORIGIN.x + cursor.x, z = EDITOR_ORIGIN.z + cursor.z;
-    camera.position.set(x - 8, 70, z + 18);
+    const gy = terrainH(x, z);
+    camera.position.set(x - 10, gy + 16, z + 22);
     camera.up.set(0, 1, 0);
-    camera.lookAt(x, 50, z);
+    camera.lookAt(x, gy + 1.2, z);
   }
 
   return { open: openEditor, close, tick, onPress, ownsCamera, applyCamera, isOpen: () => open, isRiding: () => riding, stopRide, testRide, refresh: () => { if (open && !riding) paint(); },

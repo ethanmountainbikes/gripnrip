@@ -318,7 +318,7 @@ export function buildBikeRider(frameMat, opts = {}){
       joints.hipJ[i].copy(hipJ[i]); joints.knee[i].copy(mid); joints.ankle[i].copy(end);
       kneePad[i].position.copy(mid).add(V(0, -0.04, -0.05)); kneePad[i].quaternion.copy(seg[i ? 'shinR' : 'shinL'].quaternion);
       foot[i].position.copy(end).add(V(0, -0.06, 0)); foot[i].rotation.set(fw > 0.3 ? -0.6*Math.min(1, fw) : 0, 0, 0); }
-    root.rotation.x = tilt; root.rotation.z = pw*0.07*Math.sin(-crankA);   // bike rocks side to side under a standing rider   // tuck no-hander: bike pulled up into the lap
+    root.rotation.x = tilt; root.rotation.z = pw*0.07*Math.sin(-crankA) + (S.riderLean || 0);   // crank rock plus lean counter-rotate
     joints.hip.copy(hip); joints.neck.copy(neck); joints.head.copy(head.position); joints.torsoQ.copy(torso.quaternion);
   }
   for (const k of ['frame','jersey','helmet']) patternize(M[k]);

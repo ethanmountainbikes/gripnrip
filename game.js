@@ -13,7 +13,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby } from './world.js';
+import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby, biomeAt, LAKE, inLake, editorActive, editorFeatures, EDITOR_ORIGIN } from './world.js';
 import { createLobby } from './lobby.js';
 import { readPad, padFamily, glyph, padText, needsSetup, loadProfiles, GLYPHS } from './pad.js';
 import { createPadWizard } from './padwiz.js';
@@ -85,7 +85,8 @@ scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(RAMP ? 0xe7b48a : 0xf0b48c, RAMP ? 220 : 160, RAMP ? 3200 : 3400);   // warm horizon haze; Low has no post stack
 const camera = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.1, 6000);
 const TEX = makeTextures(Q.tex, RAMP);
-scene.add(new THREE.HemisphereLight(RAMP ? 0xf0c8a4 : 0xf0c4d4, RAMP ? 0x9a5534 : 0x3e5a32, 0.72));
+const hemi = new THREE.HemisphereLight(RAMP ? 0xf0c8a4 : 0xf0c4d4, RAMP ? 0x9a5534 : 0x3e5a32, 0.72);
+scene.add(hemi);
 const SUN_DIR = new THREE.Vector3(0.45, 0.62, 0.3).normalize();
 const sun = new THREE.DirectionalLight(0xffe4b8, 2.85);
 sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Math.max(512, Q.shadow), Math.max(512, Q.shadow)); sun.shadow.radius = 3;
@@ -107,16 +108,63 @@ const TODS = ['morning', 'noon', 'golden'];
 function setTod(d){ const i = TODS.indexOf(SETTINGS.tod || 'noon'), k = (i + d + 3) % 3; SETTINGS.tod = TODS[k]; saveSettings(); if ((SETTINGS.gfx || 'low') === 'low'){ toast('Time of day applies on Graphics Medium and up'); return; } toast(`Time of day: ${TODS[k]} — reloading…`); setTimeout(() => location.reload(), 700); }
 // sky: gradient dome with atmospheric haze toward the horizon, a sun disc and glow (fog matches the horizon colour)
 { const g = new THREE.SphereGeometry(4000, 32, 16);
-  const m = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false, uniforms:{uSun:{value:SUN_DIR}},
+  const m = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false, uniforms:{uSun:{value:SUN_DIR}, uMoon:{value:new THREE.Vector3(-0.3,0.7,-0.2)}, uNight:{value:0}, uZen:{value:new THREE.Vector3(0.52,0.30,0.62)}, uHor:{value:new THREE.Vector3(0.98,0.62,0.28)}},
     vertexShader:`varying vec3 p; void main(){p=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec3 p; uniform vec3 uSun; void main(){ vec3 d=normalize(p); float h=d.y;
-      vec3 zen=vec3(.52,.30,.62), hor=vec3(.98,.62,.28); vec3 c=mix(hor,zen,pow(clamp(h*1.15,0.,1.),0.55));
-      float s=max(dot(d,uSun),0.); c+=vec3(1.,.85,.6)*(pow(s,8.)*0.25+pow(s,64.)*0.5) + vec3(1.,.97,.9)*smoothstep(.9994,.9997,s)*2.;
+    fragmentShader:`varying vec3 p; uniform vec3 uSun; uniform vec3 uMoon; uniform float uNight; uniform vec3 uZen; uniform vec3 uHor; void main(){ vec3 d=normalize(p); float h=d.y;
+      vec3 zen=uZen, hor=uHor; vec3 c=mix(hor,zen,pow(clamp(h*1.15,0.,1.),0.55));
+      float s=max(dot(d,uSun),0.); c+=vec3(1.,.85,.6)*(pow(s,8.)*0.25+pow(s,64.)*0.5) + vec3(1.,.97,.9)*smoothstep(.9994,.9997,s)*2. * (1.0-uNight);
+      float mn=max(dot(d,uMoon),0.); c+=vec3(.75,.82,1.)*smoothstep(.9988,.9994,mn)*1.4*uNight;
       c=mix(c,hor,smoothstep(0.08,-0.02,h)*0.9); gl_FragColor=vec4(c,1.);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`});
   var skyDome = new THREE.Mesh(g, m); skyDome.renderOrder = -1; scene.add(skyDome); }
+// 10-minute live day/night. Client clock only: no server time-of-day enum, so leaderboards stay shared.
+const DAY_LEN = 600;
+const stars = (() => { const N = (SETTINGS.gfx || 'low') === 'low' ? 280 : 700, p = new Float32Array(N*3);
+  for (let i = 0; i < N; i++){ const a = Math.random()*Math.PI*2, y = 0.12 + Math.random()*0.86, r = Math.sqrt(1-y*y); p[i*3] = Math.cos(a)*r*3800; p[i*3+1] = y*3800; p[i*3+2] = Math.sin(a)*r*3800; }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(p, 3));
+  const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xe8f0ff, size: 6, sizeAttenuation: true, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+  pts.frustumCulled = false; scene.add(pts); return pts; })();
+const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(38, 12, 10), new THREE.MeshBasicMaterial({ color: 0xe8eef8, fog: false }));
+moonMesh.visible = false; scene.add(moonMesh);
+const headlight = new THREE.SpotLight(0xfff1c8, 0, 55, 0.55, 0.45, 1.2);
+headlight.position.set(0, 1.05, -0.35); scene.add(headlight); scene.add(headlight.target);
+function dayState(now = Date.now()){
+  if (typeof window.__todForce === 'number') return window.__todForce;
+  return ((now / 1000) / DAY_LEN) % 1;
+}
+function updateDayNight(){
+  const t = dayState(), ang = t * Math.PI * 2 - Math.PI / 2;
+  const sunY = Math.sin(ang), night = THREE.MathUtils.clamp((-sunY + 0.05) / 0.35, 0, 1);
+  const dawn = Math.max(0, 1 - Math.abs(sunY) * 3.2);
+  SUN_DIR.set(Math.cos(ang) * 0.72, Math.max(-0.15, sunY), Math.sin(ang * 0.7) * 0.45).normalize();
+  skyDome.material.uniforms.uSun.value.copy(SUN_DIR);
+  skyDome.material.uniforms.uMoon.value.set(-SUN_DIR.x, Math.max(0.15, -SUN_DIR.y), -SUN_DIR.z).normalize();
+  skyDome.material.uniforms.uNight.value = night;
+  const zen = skyDome.material.uniforms.uZen.value, hor = skyDome.material.uniforms.uHor.value;
+  if (night > 0.55){ zen.set(0.04, 0.06, 0.14); hor.set(0.08, 0.1, 0.18); }
+  else if (dawn > 0.2){ zen.set(0.42, 0.28, 0.55); hor.set(0.98, 0.55, 0.28); }
+  else { zen.set(0.38, 0.55, 0.82); hor.set(0.78, 0.86, 0.92); }
+  scene.fog.color.setRGB(hor.x, hor.y, hor.z);
+  scene.background.copy(scene.fog.color);
+  sun.intensity = THREE.MathUtils.lerp(2.85, 0.12, night);
+  sun.color.set(night > 0.5 ? 0x9bb0d0 : dawn > 0.25 ? 0xffc48a : 0xffe4b8);
+  hemi.intensity = THREE.MathUtils.lerp(0.72, 0.28, night);
+  renderer.toneMappingExposure = THREE.MathUtils.lerp(1.05, 0.88, night);
+  stars.material.opacity = night * 0.95; stars.position.copy(camera.position);
+  moonMesh.visible = night > 0.25;
+  moonMesh.position.copy(camera.position).addScaledVector(skyDome.material.uniforms.uMoon.value, 1800);
+  const lamp = night > 0.35 && S.state === 'riding' && !S.lift;
+  headlight.intensity = lamp ? 8 : 0;
+  const fx = -Math.sin(S.yaw || 0), fz = -Math.cos(S.yaw || 0);
+  headlight.position.set(S.x + fx * 0.4, S.y + 1.05, S.z + fz * 0.4);
+  headlight.target.position.set(S.x + fx * 18, S.y + 0.2, S.z + fz * 18);
+  if (waterMesh){ waterMesh.material.roughness = night > 0.4 ? 0.08 : 0.18; waterMesh.material.metalness = 0.55; }
+  frameMat.roughness = night > 0.4 ? 0.22 : 0.4; frameMat.metalness = night > 0.4 ? 0.55 : 0.3;
+  window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), lamp };
+}
+let waterMesh = null;
 
 // distant mountains (follow camera horizontally)
 const mountains = new THREE.Group(); mountains.visible = false;   // replaced by real distant terrain
@@ -150,9 +198,14 @@ terrainMat.onBeforeCompile = sh => {
 const chunkIndex = (() => { const idx = []; for (let r=0;r<NV-1;r++) for (let k=0;k<NV-1;k++){ const a=r*NV+k, b=a+1, e=a+NV, f=e+1; idx.push(a,e,b, b,e,f); } return new THREE.BufferAttribute(new Uint32Array(idx),1); })();
 const C_DIRT = new THREE.Color(RAMP ? 0xb07a52 : 0x8a6640), C_DIRT2 = new THREE.Color(RAMP ? 0x93603e : 0x6e4f30), C_GRASS = new THREE.Color(RAMP ? 0xb5603a : 0x5d8a32), C_GRASS2 = new THREE.Color(RAMP ? 0xc98552 : 0x7aa040),
       C_ROCK = new THREE.Color(RAMP ? 0x9c5136 : 0x857d72), C_SNOW = new THREE.Color(0xe9eef2), C_ALP = new THREE.Color(0x8c9a5a);
+const C_MEADOW = new THREE.Color(0x7cb342), C_PINE = new THREE.Color(0x3d6b32), C_DESERT = new THREE.Color(0xc45a32), C_DESERT2 = new THREE.Color(0xa33b24), C_SAND = new THREE.Color(0xd08a55);
 function groundColor(x, z, h, ny, dirt, c){
   const n = 0.5+0.5*Math.sin(x*0.7+z*0.3)*Math.cos(z*0.5);
   if (dirt) return c.copy(C_DIRT).lerp(C_DIRT2, n*0.7);
+  const bio = biomeAt(x, z);
+  if (bio === 'meadow'){ c.copy(C_MEADOW).lerp(C_GRASS2, n*0.45); if (ny < 0.88) c.lerp(C_ROCK, 0.25); return c; }
+  if (bio === 'pine'){ c.copy(C_PINE).lerp(C_GRASS, n*0.35); if (ny < 0.84) c.lerp(C_ROCK, Math.min(1, (0.84-ny)/0.14)); return c; }
+  if (bio === 'desert'){ c.copy(C_DESERT).lerp(C_SAND, n*0.4); if (ny < 0.9) c.lerp(C_DESERT2, Math.min(1, (0.9-ny)/0.16)); return c; }
   const m = 0.5+0.5*Math.sin(x*0.013+Math.cos(z*0.011)*2)*Math.cos(z*0.017);
   c.copy(C_GRASS).lerp(C_GRASS2, n*0.5 + m*0.5);
   if (h > 210) c.lerp(C_ALP, Math.min(1,(h-210)/60));
@@ -234,7 +287,7 @@ const grassField = (() => {
   function cell(i, j, cs){ const k = i + ',' + j + ',' + cs; let e = cache.get(k); if (e !== undefined) return e;
     let a = (i*73856093 ^ j*19349663 ^ 0x5bd1e995) >>> 0; const r = () => (a = (Math.imul(a, 1664525) + 1013904223) >>> 0)/4294967296;
     const x = (i + r())*cs, z = (j + r())*cs, h = terrainH(x, z);
-    e = (r() < 0.2 || h > 335 || isDirt(x, z) || featH(x, z) > 0 || Math.hypot(x-SHOP.x, z-SHOP.z) < 14) ? null : {x, z, h, rot: r()*6.28, s: 0.7 + r()*0.8, t: r()};
+    e = (r() < 0.2 || h > 335 || isDirt(x, z) || featH(x, z) > 0 || inLake(x, z) || editorActive() || biomeAt(x, z) === 'desert' || Math.hypot(x-SHOP.x, z-SHOP.z) < 14) ? null : {x, z, h, rot: r()*6.28, s: 0.7 + r()*0.8, t: r()};
     if (cache.size > 250000) cache.clear(); cache.set(k, e); return e; }
   function rebuild(force){ const R = RAMP ? 0 : Q.grassR, cs = Q.grassCell; mesh.visible = R > 0; if (!R){ mesh.count = 0; return; }
     let n = 0; const i0 = Math.floor((S.x - R)/cs), i1 = Math.floor((S.x + R)/cs), j0 = Math.floor((S.z - R)/cs), j1 = Math.floor((S.z + R)/cs);
@@ -257,38 +310,42 @@ function buildChunk(ci, cj){
     nrm[i*3] = -dx/nl; nrm[i*3+1] = 2*RES/nl; nrm[i*3+2] = -dz/nl;
     pos[i*3] = k*RES; pos[i*3+1] = h; pos[i*3+2] = r*RES;
     const ny = 2*RES/nl, dirt = isDirt(x,z) ? 1 : 0, m = 0.5+0.5*Math.sin(x*0.013+Math.cos(z*0.011)*2)*Math.cos(z*0.017);
-    const rock = dirt ? 0 : Math.min(1, Math.max(0, ((RAMP ? 0.9 : 0.83)-ny)/0.1)), snow = (dirt || RAMP) ? 0 : (h > 328 && ny > 0.78 ? Math.min(0.9, (h-328)/18) : 0), alp = Math.min(1, Math.max(0, (h-210)/60));
+    const bio = biomeAt(x, z);
+    const rock = dirt ? 0 : Math.min(1, Math.max(0, ((RAMP || bio === 'desert' ? 0.9 : 0.83)-ny)/0.1)), snow = (dirt || RAMP || bio === 'desert') ? 0 : (h > 328 && ny > 0.78 ? Math.min(0.9, (h-328)/18) : 0), alp = Math.min(1, Math.max(0, (h-210)/60));
     spl[i*4] = (1-dirt)*(1-rock)*(1-snow); spl[i*4+1] = dirt; spl[i*4+2] = rock*(1-snow); spl[i*4+3] = snow;
-    if (RAMP){ const band = 0.5 + 0.5*Math.sin(h*0.55 + Math.sin(x*0.02)*1.5); c.setRGB(0.95 + 0.15*m - 0.08*band, 0.9 + 0.1*m - 0.1*band, 0.86 + 0.08*m - 0.08*band); } else
-    c.setRGB(0.9 + 0.2*m - 0.1*alp, 0.95 + 0.12*m - 0.12*alp, 0.88 + 0.1*m - 0.05*alp); col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b;
+    if (RAMP || bio === 'desert'){ const band = 0.5 + 0.5*Math.sin(h*0.55 + Math.sin(x*0.02)*1.5); c.setRGB(0.95 + 0.15*m - 0.08*band, 0.72 + 0.1*m - 0.1*band, 0.58 + 0.08*m - 0.08*band); }
+    else if (bio === 'meadow') c.setRGB(0.82 + 0.16*m, 1.02 + 0.1*m, 0.62 + 0.08*m);
+    else if (bio === 'pine') c.setRGB(0.62 + 0.12*m, 0.78 + 0.1*m, 0.55 + 0.08*m);
+    else c.setRGB(0.9 + 0.2*m - 0.1*alp, 0.95 + 0.12*m - 0.12*alp, 0.88 + 0.1*m - 0.05*alp); col[i*3]=c.r; col[i*3+1]=c.g; col[i*3+2]=c.b;
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos,3)); g.setAttribute('normal', new THREE.BufferAttribute(nrm,3)); g.setAttribute('color', new THREE.BufferAttribute(col,3)); g.setAttribute('splat', new THREE.BufferAttribute(spl,4));
   g.setIndex(chunkIndex); g.computeBoundingSphere();
   const m = new THREE.Mesh(g, terrainMat); m.position.set(x0, 0, z0); m.receiveShadow = true; grp.add(m);
   // trees: textured bark, layered needle foliage, varied height/width/tint
-  const ts = treesInCell(ci, cj);
+  const ts = editorActive() ? [] : treesInCell(ci, cj);
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), sv = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0,1,0);
   if (ts.length){
     const broadIdx = [], firIdx = [];
-    ts.forEach((t, i) => (((t.hue * 5.1 + t.rot) % 1) > 0.78 ? broadIdx : firIdx).push(i));
+    ts.forEach((t, i) => ((t.kind === 'broad' || t.kind === 'scrub' || ((t.hue * 5.1 + t.rot) % 1) > 0.78) && t.kind !== 'pine' && t.kind !== 'fir' ? broadIdx : firIdx).push(i));
     const trunk = new THREE.InstancedMesh(trunkG, trunkMat, ts.length);
     const fol = firIdx.length ? new THREE.InstancedMesh(coneG, folMat, firIdx.length) : null;
     const brd = broadIdx.length ? new THREE.InstancedMesh(broadG, broadMat, broadIdx.length) : null;
     let fi = 0, bi = 0;
-    ts.forEach((t, i) => { const h = t.h, broad = broadIdx.includes(i), wv = 0.85 + ((t.hue*13.7)%1)*0.35, rr = h*(broad ? 0.22 : 0.16)*wv;
+    ts.forEach((t, i) => { const h = t.h, broad = broadIdx.includes(i), pine = t.kind === 'pine', scrub = t.kind === 'scrub', wv = 0.85 + ((t.hue*13.7)%1)*0.35, rr = h*(scrub ? 0.42 : broad ? 0.22 : pine ? 0.13 : 0.16)*wv;
       q.setFromAxisAngle(up, t.rot);
-      M.compose(p.set(t.x, t.y, t.z), q, sv.set(0.7 + h*0.018, h*(broad ? 0.48 : 0.58), 0.7 + h*0.018)); trunk.setMatrixAt(i, M);
+      M.compose(p.set(t.x, t.y, t.z), q, sv.set(scrub ? 0.35 : 0.7 + h*0.018, h*(scrub ? 0.7 : broad ? 0.48 : pine ? 0.72 : 0.58), scrub ? 0.35 : 0.7 + h*0.018)); trunk.setMatrixAt(i, M);
       const crown = broad ? brd : fol, slot = broad ? bi++ : fi++;
-      M.compose(p.set(t.x, t.y + h*(broad ? 0.42 : 0.36), t.z), q, sv.set(rr, h*(broad ? 0.55 : 0.7), rr)); crown.setMatrixAt(slot, M);
-      c.setHSL(broad ? 0.28 : 0.26, 0.45, broad ? 0.42 : 0.5); crown.setColorAt(slot, c); });
+      M.compose(p.set(t.x, t.y + h*(scrub ? 0.28 : broad ? 0.42 : 0.36), t.z), q, sv.set(rr, h*(scrub ? 0.7 : broad ? 0.55 : pine ? 0.82 : 0.7), rr)); crown.setMatrixAt(slot, M);
+      if (scrub) c.setHSL(0.12, 0.35, 0.38); else if (pine) c.setHSL(0.33, 0.5, 0.28); else if (t.kind === 'broad' || broad) c.setHSL(0.26, 0.5, 0.46); else c.setHSL(0.26, 0.45, 0.5);
+      crown.setColorAt(slot, c); });
     for (const im of [trunk, fol, brd]) if (im){ im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); }
   }
   // rocks and bushes (kept off trails, paths and jumps)
   { const r = (() => { let a = (ci*73856093 ^ cj*19349663) >>> 0 || 1; return () => (a = (a*16807) % 2147483647) / 2147483647; })();
     const rk = new THREE.InstancedMesh(rockG, rockMat, Q.rocks), bu = new THREE.InstancedMesh(bushG, bushMat, Q.bushes); let nr = 0, nb = 0;
     for (let i = 0; i < Q.rocks + Q.bushes; i++){ const x = x0+r()*CH, z = z0+r()*CH, h = terrainH(x,z), sc = r(), rot = r()*6.28, rough = r();
-      if (isDirt(x,z) || featH(x,z) > 0 || Math.hypot(x-SHOP.x, z-SHOP.z) < 22 || LIFTS.some(L => Math.hypot(x-L.bx, z-L.bz) < 14 || Math.hypot(x-L.tx, z-L.tz) < 14)) continue;
+      if (editorActive() || inLake(x, z) || isDirt(x,z) || featH(x,z) > 0 || Math.hypot(x-SHOP.x, z-SHOP.z) < 22 || LIFTS.some(L => Math.hypot(x-L.bx, z-L.bz) < 14 || Math.hypot(x-L.tx, z-L.tz) < 14)) continue;
       if (i < Q.rocks){ if (h > 330 && rough < 0.5) continue; const s0 = 0.3 + sc*sc*1.6; q.setFromEuler(new THREE.Euler(rough*0.5, rot, sc*0.4)); M.compose(p.set(x, h - s0*0.25, z), q, sv.set(s0*(0.8+rough*0.6), s0, s0)); rk.setMatrixAt(nr++, M); }
       else { if (h > 300) continue; const s0 = 0.5 + sc*0.9; q.setFromAxisAngle(up, rot); M.compose(p.set(x, h - 0.1, z), q, sv.set(s0, s0*(0.7+rough*0.5), s0)); bu.setMatrixAt(nb, M); c.setHSL(0.24 + rough*0.08, 0.45, 0.55 + sc*0.25); bu.setColorAt(nb++, c); } }
     rk.count = nr; bu.count = nb; for (const im of [rk, bu]) if (im.count){ im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); } }
@@ -301,7 +358,8 @@ function updateChunks(px, pz, budgetMs = 6, maxR = LOAD_R){
   const t0 = performance.now(), need = [];
   const R = Math.ceil(maxR/CH), pi = Math.floor(px/CH), pj = Math.floor(pz/CH);
   for (let i=pi-R;i<=pi+R;i++) for (let j=pj-R;j<=pj+R;j++){
-    if (i*CH > HALF+CH || (i+1)*CH < -HALF-CH || j*CH > HALF+CH || (j+1)*CH < -HALF-CH) continue;
+    if (!editorActive() && (i*CH > HALF+CH || (i+1)*CH < -HALF-CH || j*CH > HALF+CH || (j+1)*CH < -HALF-CH)) continue;
+    if (editorActive()){ const cx = (i+0.5)*CH, cz = (j+0.5)*CH; if (Math.hypot(cx - EDITOR_ORIGIN.x, cz - EDITOR_ORIGIN.z) > 520) continue; }
     const dx = Math.max(i*CH-px, 0, px-(i+1)*CH), dz = Math.max(j*CH-pz, 0, pz-(j+1)*CH), d = Math.hypot(dx,dz);
     if (d <= maxR && !chunks.has(ckey(i,j))) need.push([d,i,j]); }
   need.sort((a,b)=>a[0]-b[0]);
@@ -309,6 +367,12 @@ function updateChunks(px, pz, budgetMs = 6, maxR = LOAD_R){
   for (const [d,i,j] of need){ if (performance.now()-t0 > budgetMs && d > 0){ minMissing = Math.min(minMissing, d); break; } buildChunk(i,j); }
   coveredR = Math.max(0, minMissing - 2);
   for (const [k,ch] of chunks){ const dx = Math.max(ch.ci*CH-px, 0, px-(ch.ci+1)*CH), dz = Math.max(ch.cj*CH-pz, 0, pz-(ch.cj+1)*CH); if (Math.hypot(dx,dz) > UNLOAD_R) disposeChunk(k); }
+}
+function rebuildEditorGround(){
+  const px = EDITOR_ORIGIN.x, pz = EDITOR_ORIGIN.z;
+  for (const [k, ch] of [...chunks]){ if (Math.hypot((ch.ci+0.5)*CH - px, (ch.cj+0.5)*CH - pz) < 560) disposeChunk(k); }
+  if (FARMESH) FARMESH.visible = !editorActive();
+  if (editorActive()) updateChunks(px, pz, 1e9, 280);
 }
 // low-detail terrain for the whole map, hidden wherever detailed chunks are loaded
 const farU = { value: new THREE.Vector3(0,0,0) }; let FARMESH = null;
@@ -1040,6 +1104,9 @@ function step(dt, inp){
     const yawRate = wrapA(S.travel - slipPrev)/dt;
     const stickLean = (inp.bank || 0) * 0.62;
     S.lean = THREE.MathUtils.lerp(S.lean, THREE.MathUtils.clamp(Math.atan(-yawRate*S.speed/G)*0.35 + stickLean, -0.75, 0.75), Math.min(1,dt*8));
+    // Visual lean is stronger and slower than the physics lean. Crash rules still read S.lean.
+    const visWant = THREE.MathUtils.clamp(S.lean * (1.18 + Math.min(0.42, S.speed / 28)), -1.05, 1.05);
+    S.leanVis = THREE.MathUtils.lerp(S.leanVis || 0, visWant, Math.min(1, dt * 4.2));
     S.weight = THREE.MathUtils.lerp(S.weight||0, THREE.MathUtils.clamp(inp.lean + inp.brake*0.5 - inp.pedal*0.2, -1, 1), Math.min(1, dt*6));
     S.vx = -Math.sin(S.travel)*S.speed; S.vz = -Math.cos(S.travel)*S.speed;
     let nx = S.x + S.vx*dt, nz = S.z + S.vz*dt, ng = groundH(nx,nz);
@@ -1207,6 +1274,7 @@ function step(dt, inp){
     if (Math.abs(S.tweak) > 0.6) S.tweakT = (S.tweakT||0) + dt;
     if (inp.trick){ S.trick = inp.trick; S.trickAmt = inp.trickAmt ?? 1; S.trickT = (S.trickT||0) + dt; if (S.trickT > 0.3) S.tricksDone.add(inp.trick); } else { S.trick = null; S.trickT = 0; }
     S.lean = THREE.MathUtils.lerp(S.lean, (inp.bank || 0) * 0.7, Math.min(1, dt*5)); S.weight = THREE.MathUtils.lerp(S.weight||0, ty, dt*5);
+    S.leanVis = THREE.MathUtils.lerp(S.leanVis || 0, THREE.MathUtils.clamp(S.lean * 1.2, -1.0, 1.0), Math.min(1, dt * 4.2));
     const gh = groundH(S.x,S.z), gs = (groundH(S.x+S.vx*0.05, S.z+S.vz*0.05)-gh)/(Math.hypot(S.vx,S.vz)*0.05+1e-3);
     const gp = Math.atan(gs);
     if (Math.abs(ty) < 0.2){ const e = wrapA(S.pitch-gp); if (Math.abs(e) < 1.3){ S.pitch -= e*Math.min(1,dt*2.5); } }
@@ -1347,10 +1415,12 @@ function frame(){
   bike.position.set(S.x, S.y, S.z);
   // whole-bike orientation as one quaternion (yaw * pitch * lean/tweak); after a landing it slerps to the target over ~0.15 s instead of snapping
   _eY.set(0, S.yaw + S.spin, 0); _qT.setFromEuler(_eY); _eY.set(S.pitch + (S.nose||0)*0.5, 0, 0); _qT.multiply(_q2.setFromEuler(_eY));
-  _eY.set(0, (S.tweak||0)*0.45, -S.lean + (S.tweak||0)*0.7, 'YXZ'); _qT.multiply(_q2.setFromEuler(_eY)); _eY.order = 'XYZ';
+  const bikeLean = (S.leanVis != null ? S.leanVis : S.lean) * 1.22;
+  _eY.set(0, (S.tweak||0)*0.45, -bikeLean + (S.tweak||0)*0.7, 'YXZ'); _qT.multiply(_q2.setFromEuler(_eY)); _eY.order = 'XYZ';
   if (S.air) S.landBlend = 0.15; else if (S.landBlend > 0) S.landBlend -= dt;
   if (!S.air && S.landBlend > 0) bike.quaternion.slerp(_qT, 1 - Math.exp(-dt/0.04)); else bike.quaternion.copy(_qT);
   pitchG.rotation.set(0,0,0); leanG.rotation.set(0,0,0);   // whip/scrub: stick right = bike whips right
+  S.riderLean = bikeLean * 0.62;                               // 62% counter-rotate so the bike leans more than the rider
   BR.update(S, inp, dt);                                       // rider pose: IK on grips/pedals, blended trick keyframes, barspin/tailwhip bike parts
   rig.position.z = (S.weight||0)*0.12;                         // visible fore/aft weight transfer
   { // sag 25% at rest; susp (-0.05..0.3) maps onto the rest of the travel; bottom-out at full travel
@@ -1381,13 +1451,16 @@ function frame(){
     camSusp = easeTo(camSusp, S.susp || 0, dt, 0.2);
     const hf = THREE.MathUtils.clamp(((S.susp || 0) - camSusp) * 0.045, -0.02, 0.03);
     [camBump, camBumpV] = camSpring(camBump, camBumpV, hf, dt, 9);
-    const rollT = THREE.MathUtils.clamp(-(S.lean || 0) * 0.11 + (S.sliding ? (S.slip || 0) * 0.03 : 0), -0.13, 0.13);
-    [camRoll, camRollV] = camSpring(camRoll, camRollV, rollT, dt, 5.5);
-    camChest = easeTo(camChest, (S.pitch || 0) * 0.25, dt, 0.16);
+    const visLean = S.leanVis != null ? S.leanVis : (S.lean || 0);
+    const rollT = THREE.MathUtils.clamp(-visLean * 0.16 + (S.sliding ? (S.slip || 0) * 0.03 : 0), -0.2, 0.2);
+    [camRoll, camRollV] = camSpring(camRoll, camRollV, rollT, dt, 4.2);
+    camChest = easeTo(camChest, (S.pitch || 0) * 0.28, dt, 0.2);
     const fpYaw = S.yaw || 0;
-    fpCam.yaw = Math.abs(wrapA(fpYaw - fpCam.yaw)) > 1 ? fpYaw : easeAng(fpCam.yaw, fpYaw, dt, 0.07);
-    fpCam.pitch = easeTo(fpCam.pitch, (S.pitch || 0) * 0.22, dt, 0.12);
-    [fpCam.roll, fpCam.rollV] = camSpring(fpCam.roll, fpCam.rollV, THREE.MathUtils.clamp(-(S.lean || 0) * 0.04, -0.05, 0.05), dt, 8);
+    fpCam.yaw = Math.abs(wrapA(fpYaw - fpCam.yaw)) > 1 ? fpYaw : easeAng(fpCam.yaw, fpYaw, dt, 0.11);
+    fpCam.pitch = easeTo(fpCam.pitch, (S.pitch || 0) * 0.34, dt, 0.16);
+    [fpCam.roll, fpCam.rollV] = camSpring(fpCam.roll, fpCam.rollV, THREE.MathUtils.clamp(-visLean * 0.14, -0.16, 0.16), dt, 5.2);
+    const eyeTarget = S.y + 1.56 - (S.susp || 0) * 0.08;
+    fpCam.y = fpCam.on ? easeTo(fpCam.y || eyeTarget, eyeTarget, dt, 0.1) : eyeTarget;
   }
   const hx = fx, hz = fz;
   const tp = new THREE.Vector3(S.x - hx*back, 0, S.z - hz*back);
@@ -1409,11 +1482,11 @@ function frame(){
       if (camMode === 3){
         // Head lags the chassis: bars keep the full bump pitch, the view only takes a fraction of it.
         // Rigid to the head. A lagged height sits above the bike while it descends, which reads as the view rising with speed.
-        const eyeH = 1.56, pitch = (S.pitch || 0) * 0.22;
-        fpCam.on = true; fpCam.y = S.y + eyeH;
-        // Eyes, looking a little down the trail so the bars sit low in the frame. Height does not change with speed.
-        const eye = bodyPoint(S.x, S.y, S.z, S.yaw, pitch, { x: 0, y: eyeH, z: 0.02, name: 'eye', fatal: false });
-        const look = bodyPoint(S.x, S.y, S.z, fpCam.yaw, fpCam.pitch * 0.35, { x: 0, y: 0.72, z: -2.6, name: 'look', fatal: false });
+        const eyeH = 1.56, pitch = fpCam.pitch;
+        fpCam.on = true;
+        // Eyes follow lean and terrain with a short ease so the helmet view does not snap.
+        const eye = bodyPoint(S.x, fpCam.y - eyeH, S.z, fpCam.yaw, pitch, { x: 0, y: eyeH, z: 0.02, name: 'eye', fatal: false });
+        const look = bodyPoint(S.x, fpCam.y - eyeH, S.z, fpCam.yaw, fpCam.pitch * 0.55, { x: 0, y: 0.72, z: -2.6, name: 'look', fatal: false });
         camera.position.set(eye.x, eye.y, eye.z);
         const fdx = look.x - eye.x, fdz = look.z - eye.z, fl = Math.hypot(fdx, fdz) || 1;
         const rr = Math.sin(fpCam.roll); camera.up.set(fdz / fl * rr, Math.cos(fpCam.roll), -fdx / fl * rr);
@@ -1422,9 +1495,10 @@ function frame(){
         fpV.set(bar.x, bar.y, bar.z).project(camera); window.__fp = { fov: +camera.fov.toFixed(1), barNdcY: +fpV.y.toFixed(3), mode: camMode };
       } else { fpCam.on = false; window.__fp = { fov: camera.fov, barNdcY: null, mode: camMode };
         const hy = 1.32, fw = 0.36, pitchDn = 0.35 + camChest;
-        camera.position.set(S.x + fx*fw, S.y + hy, S.z + fz*fw);
-        const rr = Math.sin(camRoll * 0.5); camera.up.set(fz * rr, Math.cos(camRoll * 0.5), -fx * rr);
-        camera.lookAt(S.x + fx*6, S.y + hy - 6*pitchDn*0.4, S.z + fz*6); }
+        const chestY = easeTo(fpCam.y ? fpCam.y - 0.24 : S.y + hy, S.y + hy - (S.susp || 0) * 0.06, dt, 0.12);
+        camera.position.set(S.x + fx*fw, chestY, S.z + fz*fw);
+        const rr = Math.sin((fpCam.roll || camRoll) * 0.85); camera.up.set(fz * rr, Math.cos((fpCam.roll || camRoll) * 0.85), -fx * rr);
+        camera.lookAt(S.x + fx*6, chestY - 6*pitchDn*0.4, S.z + fz*6); }
       if (camera.near !== 0.08){ camera.near = 0.08; camera.updateProjectionMatrix(); } }
     else if (camMode === 5){ const t = new THREE.Vector3(S.x + sx*5 - fx*1, S.y + 1.2, S.z + sz*5 - fz*1);   // side tracking, locked to this frame
       camPos.copy(t); camera.position.copy(camPos); camera.up.set(0,1,0); camera.lookAt(S.x, S.y + 0.9, S.z); }
@@ -1447,7 +1521,8 @@ function frame(){
   else if (shopOpen) shopCam(dt);   // main menu: flyover camera replaces the chase cam
   mountains.position.set(camera.position.x, 0, camera.position.z);
   skyDome.position.copy(camera.position);
-  if (!flyF){ sun.position.set(S.x+30, S.y+60, S.z+20); sun.target.position.set(S.x, S.y, S.z-10); }
+  updateDayNight();
+  if (!flyF){ sun.position.set(S.x + SUN_DIR.x * 80, S.y + Math.max(12, SUN_DIR.y * 80), S.z + SUN_DIR.z * 80); sun.target.position.set(S.x, S.y, S.z); }
   if (NET) NET.update(dt);
   const cap = fpsCap(), nowMs = performance.now(), minMs = cap > 0 ? 1000 / cap : 0;
   if (!(cap > 0) || !presentAt || nowMs - presentAt >= minMs - 1.5){ presentAt = nowMs; window.__presents = (window.__presents || 0) + 1; (window.__presentAt ||= []).push(nowMs); if (window.__presentAt.length > 40) window.__presentAt.shift();
@@ -1659,7 +1734,7 @@ const PAGES = {
     {label:'Graphics', value:(SETTINGS.gfx||'low').toUpperCase(), sub:'Low = classic look · Medium / High / Max = HDR sky, PBR textures, shadows, post FX, more detail (reloads)', adj:d => setGfx(d), act:() => setGfx(1, true)},
     {label:'FPS counter', value:ON(SETTINGS.fpsOn), adj:() => { SETTINGS.fpsOn = !SETTINGS.fpsOn; saveSettings(); }, act:() => { SETTINGS.fpsOn = !SETTINGS.fpsOn; saveSettings(); }},
     {label:'Frame rate', value:SETTINGS.fpsCap ? SETTINGS.fpsCap + ' FPS' : 'UNLIMITED', sub:'Caps how often the picture is drawn. The bike physics stay on a fixed step.', adj:d => { const i = Math.max(0, FPS_OPTS.indexOf(SETTINGS.fpsCap)); SETTINGS.fpsCap = FPS_OPTS[(i + d + FPS_OPTS.length) % FPS_OPTS.length]; saveSettings(); }, act:() => { const i = Math.max(0, FPS_OPTS.indexOf(SETTINGS.fpsCap)); SETTINGS.fpsCap = FPS_OPTS[(i + 1) % FPS_OPTS.length]; saveSettings(); }},
-    {label:'Time of day', value:({morning:'MORNING', noon:'NOON', golden:'GOLDEN HOUR'})[SETTINGS.tod || 'noon'], sub:'Graphics Medium and up (reloads)', adj:d => setTod(d), act:() => setTod(1)},
+    {label:'Time of day', value:'LIVE CYCLE', sub:'A full day and night every 10 minutes. Kept on this device.', adj:() => {}, act:() => toast('Day and night cycle every 10 minutes')},
     {label:'Ambience volume', value:PCT(SETTINGS.ambience), sub:'Birds, leaves and a distant creek. 0% is quiet.', adj:d => setAmbienceVol(SETTINGS.ambience + d*0.1)},
     {label:'Sound volume', value:PCT(SETTINGS.volume), sub:'sound effects (0% = mute)', adj:d => { SETTINGS.volume = Math.max(0, Math.min(1, Math.round((SETTINGS.volume + d*0.1)*10)/10)); saveSettings(); setSfxVolume(SETTINGS.volume); }},
     {label:'Invert lean / flip (left stick ↕)', value:ON(SETTINGS.invertY), adj:() => { SETTINGS.invertY = !SETTINGS.invertY; saveSettings(); }, act:() => { SETTINGS.invertY = !SETTINGS.invertY; saveSettings(); }},
@@ -2051,7 +2126,31 @@ const SHOP_POS = {x:SHOP.x, z:SHOP.z, yaw:SHOP.yaw};   // placed in world.js >= 
     const bg = new THREE.BufferGeometry(); bg.setAttribute('position', new THREE.BufferAttribute(pos,3)); bg.setAttribute('normal', new THREE.BufferAttribute(nor,3));
     const mesh = new THREE.Mesh(bg, mat); mesh.castShadow = mesh.receiveShadow = !(mat.isMeshBasicMaterial); g.add(mesh); }
   const lamp = new THREE.PointLight(0xffb85c, 6, 14, 2); lamp.position.set(0, 3.0, -Dp/2-1.2); g.add(lamp);
-  g.position.set(SHOP_POS.x, y, SHOP_POS.z); g.rotation.y = SHOP_POS.yaw; scene.add(g); }
+  g.position.set(SHOP_POS.x, y, SHOP_POS.z); g.rotation.y = SHOP_POS.yaw; scene.add(g);
+  g.traverse(o => { if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === GLASS){ o.material = new THREE.MeshStandardMaterial({ color: 0x9fd3ef, roughness: 0.08, metalness: 0.72, transparent: true, opacity: 0.72 }); } }); }
+if (!RAMP){
+  const wg = new THREE.CircleGeometry(LAKE.r, 28); wg.rotateX(-Math.PI / 2);
+  waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x2a6f8f, roughness: 0.16, metalness: 0.55, transparent: true, opacity: 0.82 }));
+  waterMesh.position.set(LAKE.x, LAKE.h, LAKE.z); waterMesh.receiveShadow = true; scene.add(waterMesh);
+}
+const editorDirtGroup = new THREE.Group(); editorDirtGroup.name = 'editorDirt'; scene.add(editorDirtGroup);
+function rebuildEditorMeshes(){
+  while (editorDirtGroup.children.length){ const m = editorDirtGroup.children.pop(); m.geometry?.dispose(); }
+  if (!editorActive()) return;
+  const mat = new THREE.MeshLambertMaterial({ color: 0x8a5a32 });
+  for (const f of editorFeatures()){
+    if (!f.p || !(f.L > 0.4)) continue;
+    const NT = Math.max(6, Math.ceil(f.L / 0.45)), NU = 8, pos = [], idx = [];
+    for (let i = 0; i <= NT; i++) for (let k = 0; k <= NU; k++){
+      const t = i / NT * f.L, u = -f.hw + (k / NU) * 2 * f.hw;
+      const x = f.x + f.dx * t + f.dz * u, z = f.z + f.dz * t - f.dx * u;
+      pos.push(x, terrainH(x, z) + Math.max(0, f.p(t, u)) + 0.03, z);
+    }
+    for (let i = 0; i < NT; i++) for (let k = 0; k < NU; k++){ const a = i * (NU + 1) + k, b = a + 1, e = a + NU + 1, g = e + 1; idx.push(a, e, b, b, e, g); }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+    editorDirtGroup.add(new THREE.Mesh(geo, mat));
+  }
+}
 // ---------- connector paths (narrow gravel ribbons draped on the terrain) ----------
 { const v = [], idx = [], col = []; const c1 = new THREE.Color(0xb59a6e), c2 = new THREE.Color(0x9c845c);
   for (const c of connectors){ const P = c.pts, b0 = v.length/3;
@@ -2281,7 +2380,7 @@ try { NET = initNet({THREE, scene, camera, S, bike, buildBikeRider: makeRider, s
   NET.on(() => { if (menu.open && menu.page === 'multi') renderMenu(); }); window.__net = NET; } catch (e) { console.warn('multiplayer unavailable', e); NET = null; }
 let editorApi = null, editorFromGate = false;
 editorApi = createEditor({
-  THREE, scene, toast, getS: () => S, placeAt, updateChunks,
+  THREE, scene, toast, getS: () => S, placeAt, updateChunks, rebuildEditorGround, rebuildEditorMeshes,
   lsGet: (k, d) => LS.get(k, d), lsSet: (k, v) => LS.set(k, v),
   hit: hitBind, bindLabel: id => keyLabel(kbBind(id)), padLabel: code => padLabel(code),
   saveCode: () => CLOUD ? CLOUD.st.code : null, nameCell: e => nameCell(e),
@@ -2302,5 +2401,7 @@ window.__setBike = id => { const b = BIKES.find(x => x.id === id); if (!b) retur
 if (SETTINGS.gfx && SETTINGS.gfx !== 'low') import('./gfx.js').then(m => { GFX = m.initGfx({level:SETTINGS.gfx, renderer, scene, camera, sun, SUN_DIR, skyDome, TEX, terrainMat, trunkMat, frameMat, RAMP, S, groundH, terrainH, getCam:() => camMode, toast, tod:SETTINGS.tod, coneG, trunkG, bushG, rockG, folMat, bushMat, rockMat, farU, farMesh:FARMESH, grassMesh:grassField.mesh, chunks, treesInCell, TCELL, HALF, LOAD_R, isDirt, featH, trailDist, groundColor,
     setGrass:(r, c) => { Q = {...Q, grassR:r, grassCell:c}; grassField.rebuild(true); }}); composer = null; window.__gfx = GFX; }).catch(e => { console.warn('graphics upgrade failed, using Low', e); });
 window.__gfxLevel = SETTINGS.gfx;
+window.__dayState = dayState; window.__setTod = v => { window.__todForce = v; updateDayNight(); };
+window.__rebuildEditor = () => { rebuildEditorGround(); rebuildEditorMeshes(); };
 renderHelp(); refreshPadHints();
 frame(); window.__frame = frame; window.__renderer = renderer; window.__shop = { open: openShop, key: shopKey, close: closeShop };

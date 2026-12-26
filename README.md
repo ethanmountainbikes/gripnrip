@@ -46,12 +46,12 @@ Any controller that is not on the standard layout gets a setup offer the first t
 ## Riding physics
 - **Weight and momentum:** speed comes from gravity, with pedalling, drag and grass rolling resistance on top. The rider shifts visibly fore and aft, and the suspension compresses on landings and when you preload.
 - **Pumping:** compress (right stick ↓) on backsides and extend over faces to gain speed. Bad timing costs speed. Counter-pumping (right stick ↑) keeps you on the ground over rollers. A bunny hop is that compress then a pop; the pop adds upward speed and is not pulled into a dive by the lip falling away. Climbing a lip only pays the slope once (gravity). A rock or a step still costs extra. Coasting plays a soft freehub tick. Tire roll and wind stay quiet and follow speed and surface.
-- **Carving and slides:** the lean angle comes from your actual cornering force. Braking while steering breaks rear traction, so the bike drifts (the heading leads the travel direction), throws dust and scrubs off speed.
+- **Carving and slides:** the lean angle comes from your actual cornering force. Braking while steering breaks rear traction, so the bike drifts (the heading leads the travel direction), throws dust and scrubs off speed. The picture leans the bike farther and smoother than the rider, who counter-leans about 62%. Crash rules still use the physics lean.
 - **Air:** the left stick spins and flips with rotational inertia. The right stick whips and tweaks the bike in proportion to how far you push it. Laying the bike over at takeoff (a scrub) flattens the trajectory and keeps your speed.
 - **Landings:** your velocity is projected onto the real terrain surface, on or off the trail. Within the tolerance, the bike's orientation is damped smoothly to the ground and there's no rebound or bounce.
 
 ## Open world
-- A 2.4 km × 2.4 km map (about 5.8 km²) with a 340 m mountain, rolling hills and a valley. Detailed terrain streams in around you in 100 m chunks, and a low-detail version covers the rest of the map out to the horizon.
+- A 3.56 km × 3.56 km mountain map with a 340 m peak, rolling hills and a valley. The original park stays in the middle. The new outer band adds three biomes: Grassy Meadow, Pine Tree Forest, and Red-Rock Desert Canyon, joined by connecting roads. Detailed terrain streams in around you in 100 m chunks, and a low-detail version covers the rest of the map out to the horizon.
 - You can ride anywhere. Grass and hillsides are slower than dirt, and the trees are solid.
 - **Trails** (marker poles in the trail colour; the START arch shows the difficulty icon and trail type, as do the minimap and the teleport toast). Difficulty uses the IMBA/Trailforks scale: ● green (easy), ■ blue (intermediate), ◆ black (difficult), ◆◆ double black (expert), PRO (orange, pro line).
   - Summit DH: ◆ Downhill. Kickers, rock gardens, drops.
@@ -64,6 +64,9 @@ Any controller that is not on the standard layout gets a setup offer the first t
   - Meadow Flow: ● Flow. Small rollers and tables.
   - Pump Line: ● Pump track. Back-to-back rollers.
   - Hilltop Jumps: ■ Jump line. Consecutive tables and doubles.
+  - Meadow Loop: ● Flow. Open grass rollers in the Grassy Meadow.
+  - Pine Needle: ● Cross-country. Tight forest trail through pines.
+  - Canyon Run: ■ Canyon trail. Fast red-rock desert line.
   - Dirt Jump Park: PRO Dirt jump. Four lines from mellow tables to big kickers. No trails cross.
 - **Dirt Jump Park** in the valley, with four lines: Mellow Tables, Pro Tables, Doubles and Big Kickers.
 - **Health and unlocks:** your 3 hearts only count during a trail run (START arch to FINISH arch) and refill when a run starts. Losing them all ends that run and puts you back at the trail's start. In free roam a crash just respawns you. Trail teleport spots unlock after you finish that trail once (saved in the browser). Flow Line (where you spawn), the Dirt Jump Park and Valley Meadow are always unlocked.
@@ -210,7 +213,7 @@ Settings → **Graphics**: Low / Medium / High / Max. The setting is saved, and 
   - drifting dust in Rampage
   - post effects: bloom, vignette, a light colour grade and SMAA. High adds SSAO, sun glare and depth of field on the cinematic cameras. Max adds GTAO and speed-based motion blur.
 - `gfx2.js` (Medium and up) adds the showcase layer: alpha-tested card conifers with normal maps, wind sway and back-light translucency; billboard impostors for distant trees on Mountain; clump-card bushes and desert junipers on Rampage; smooth PBR rocks; ridged far ranges out to 7 km with snow caps (Mountain) or sandstone banding (Rampage), rim light and three silhouette layers; valley height fog with tinted aerial perspective; Rampage dust haze; trail edges blended with noise. High and Max add screen-space god rays.
-- Settings → **Time of day**: Morning / Noon / Golden Hour (Medium and up; reloads the page).
+- A live day/night cycle runs on this device: one full day every 10 minutes. Night adds a headlight, stars and the moon. Water, bike paint and shop glass pick up cheap reflections. The cycle is client-side, so leaderboards stay shared and the worker is unchanged. Low graphics keeps a small star field and one headlight.
 - **Performance (laptop-friendly Max):** an adaptive quality governor measures real frame time each second and steps the render scale (1.5x down to 0.65x of CSS pixels, capped by the display) and then god rays, motion blur, bloom and shadow refresh rate down when under 45 FPS, and back up slowly when there is headroom. Max starts at 1.25x (not the full Retina 2x). GTAO/SSAO are off (they re-render the whole scene); god rays, speed blur, tone mapping, vignette and grade are one merged full-screen pass; the shadow map is 2048 with a tight frustum around the rider; no MSAA back buffer on Medium+ (SMAA instead).
 - Settings → **FPS counter** shows FPS, frame time, the worst frame, and the current render scale.
 - Physics and gameplay are identical on every setting.
