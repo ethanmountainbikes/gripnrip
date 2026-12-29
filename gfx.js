@@ -34,7 +34,7 @@ const PRESETS = {
   max:    {pr:1.5,  gov:1, shadow:2048, shadowR:40, ao:'gtao', bloom:0.09, smaa:true, dof:true,  mblur:true,  flare:true,  grassR:52, grassCell:0.65, dust:1400, envI:0.5,  farStep:40, csm:false, godrays:true},
 };
 // CC0 textures and HDRIs from Poly Haven (polyhaven.com), credited in the Credits menu
-export const GFX_CREDITS = ['Poly Haven (CC0): textures sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; HDRIs pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage)'];
+export const GFX_CREDITS = ['Poly Haven (CC0): textures sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; HDRIs kloofendal_48d_partly_cloudy_puresky (daytime clouds), pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage)'];
 
 // aerial perspective + distance haze: replaces three's linear fog chunk (compile-time constants, so every material gets it)
 function patchFog(desert){
@@ -77,7 +77,7 @@ export function initGfx(o){
   if (o.skyDome) o.skyDome.visible = false; scene.background = null;
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene((() => { const s = new THREE.Scene(); const k = new Sky(); k.scale.setScalar(1000); Object.assign(k.material.uniforms.sunPosition, {value:o.SUN_DIR.clone()}); ['turbidity','rayleigh','mieCoefficient','mieDirectionalG'].forEach(n => k.material.uniforms[n].value = su[n].value); s.add(k); return s; })(), 0.04).texture;
-  new RGBELoader().load(RAMP ? 'tex/quarry_01_puresky.hdr' : 'tex/pizzo_pernice_puresky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; const e = pm.fromEquirectangular(t).texture; scene.environment = e; t.dispose(); }, undefined, () => {});
+  new RGBELoader().load('tex/kloofendal_48d_partly_cloudy_puresky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; const e = pm.fromEquirectangular(t).texture; scene.environment = e; t.dispose(); }, undefined, () => {});
   // fog colour = the sky's horizon colour; denser near the ground than the old linear fog
   scene.fog.color.set(RAMP ? 0xe7b48a : 0xf0b48c);
   // ---- lights: stronger sun with high-res soft shadows following the rider, hemisphere as fill only

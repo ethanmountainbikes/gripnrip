@@ -112,13 +112,34 @@ export function mountRideModels(br, opts = {}){
     // The split clothing was exported double-sided. The shop materials are the ones the painter writes,
     // so the jersey and pants keep taking colour, and both sides draw.
     // Front faces only. Double-sided drawing made the rider look inside out in third person.
+    const makeWeave = (step, contrast) => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const c = cv.getContext('2d'); c.fillStyle = '#808080'; c.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += step){
+        for (let x = 0; x < 64; x += step){
+          const v = ((x / step + y / step) & 1) ? 128 + contrast : 128 - contrast;
+          c.fillStyle = `rgb(${v},${v},${v})`; c.fillRect(x, y, step, step);
+        }
+      }
+      const tx = new THREE.CanvasTexture(cv);
+      tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(14, 14);
+      return tx;
+    };
     br.M.jersey.side = THREE.FrontSide;
+    br.M.jersey.roughness = 0.74;
+    br.M.jersey.metalness = 0.04;
+    if (!br.M.jersey.bumpMap){ br.M.jersey.bumpMap = makeWeave(2, 26); br.M.jersey.bumpScale = 0.008; br.M.jersey.needsUpdate = true; }
     br.M.pants.side = THREE.FrontSide;
+    br.M.pants.roughness = 0.82;
+    br.M.pants.metalness = 0.02;
+    if (!br.M.pants.bumpMap){ br.M.pants.bumpMap = makeWeave(4, 22); br.M.pants.bumpScale = 0.01; br.M.pants.needsUpdate = true; }
     br.M.skin.side = THREE.FrontSide;
-    br.M.skin.color.set(0xe0b08a);
-    br.M.skin.roughness = 0.62;
+    br.M.skin.color.set(0xd8a882);
+    br.M.skin.roughness = 0.58;
+    br.M.skin.metalness = 0.02;
     const shoe = br.M.shoe || new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.7 });
-    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh){ o.material = mat; o.frustumCulled = false; } };
+    shoe.side = THREE.FrontSide;
+    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh){ o.material = mat; o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } };
     paint(rider, 'Jersey', br.M.jersey);
     paint(rider, 'Pants', br.M.pants);
     paint(rider, 'Skin', br.M.skin);

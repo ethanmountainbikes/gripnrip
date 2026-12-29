@@ -12,7 +12,7 @@ export const ALPHA = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 // Substrings that can be spelled with the share-code alphabet. Ambiguous letters (I, L, O, 0, 1) are already absent.
 const RUDE = ['FUCK','SHIT','DAMN','CRAP','ASS','SEX','FAG','SUCK','KKK','XXX','CUM','ARSE','BUTT','TURD','SLUT','DUMB','FART','ANAL','PORN','HELL','NAZI','DICK','POOP','PISS','TITS','WTF','FUK'];
 
-export const LIMITS = { objects: 80, trailPts: 160, trails: 4, sculpt: 400, span: 320, height: 6, json: 60000 };
+export const LIMITS = { objects: 80, trailPts: 160, trails: 4, sculpt: 400, span: 560, height: 6, json: 60000 };
 
 export function blankLevel(id){
   return { v: 1, id: id || makeCode() + makeCode().slice(0, 2), version: 1, name: [0, 0, 0], diff: 'auto', style: 'auto', trails: [], objects: [], sculpt: [], published: null };

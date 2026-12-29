@@ -55,12 +55,15 @@ export function createEditor(api){
       const gy = terrainH(EDITOR_ORIGIN.x + o.x, EDITOR_ORIGIN.z + o.z);
       const sel = i === selected;
       if (o.kind === 'tree'){
-        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.24 * s, 2.4 * s, 7), mat(sel ? 0xffe08a : 0x6b4428));
-        trunk.position.set(EDITOR_ORIGIN.x + o.x, gy + 1.2 * s, EDITOR_ORIGIN.z + o.z);
-        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.35 * s, 8, 6), mat(sel ? 0xffe08a : 0x2f6b32));
-        crown.position.set(EDITOR_ORIGIN.x + o.x, gy + 3.1 * s, EDITOR_ORIGIN.z + o.z);
-        crown.scale.y = 1.25;
-        add(trunk); add(crown); return;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.24 * s, 2.6 * s, 8), mat(sel ? 0xffe08a : 0x5c3c22));
+        trunk.position.set(EDITOR_ORIGIN.x + o.x, gy + 1.3 * s, EDITOR_ORIGIN.z + o.z);
+        const c1 = new THREE.Mesh(new THREE.ConeGeometry(1.55 * s, 2.9 * s, 8), mat(sel ? 0xffe08a : 0x245529));
+        c1.position.set(EDITOR_ORIGIN.x + o.x, gy + 2.8 * s, EDITOR_ORIGIN.z + o.z);
+        const c2 = new THREE.Mesh(new THREE.ConeGeometry(1.18 * s, 2.5 * s, 8), mat(sel ? 0xffe08a : 0x2d6631));
+        c2.position.set(EDITOR_ORIGIN.x + o.x, gy + 4.3 * s, EDITOR_ORIGIN.z + o.z);
+        const c3 = new THREE.Mesh(new THREE.ConeGeometry(0.75 * s, 1.9 * s, 8), mat(sel ? 0xffe08a : 0x357539));
+        c3.position.set(EDITOR_ORIGIN.x + o.x, gy + 5.6 * s, EDITOR_ORIGIN.z + o.z);
+        add(trunk); add(c1); add(c2); add(c3); return;
       }
       const col = o.kind === 'start' ? 0x3ddc6a : o.kind === 'finish' ? 0xf0c040 : o.kind === 'rock' ? 0x8d867c : o.kind === 'log' ? 0x6b4a2a : 0x8a4b24;
       const geo = o.kind === 'rock' ? new THREE.DodecahedronGeometry(1.15 * s, 1) : o.kind === 'log' ? new THREE.CylinderGeometry(0.28 * s, 0.32 * s, 5 * s, 8) : new THREE.BoxGeometry(0.18, 2.4, 1.6);

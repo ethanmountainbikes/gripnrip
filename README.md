@@ -206,7 +206,7 @@ Settings → **Graphics**: Low / Medium / High / Max. The setting is saved, and 
 
 - **Low** is the classic look, exactly as before. The upgrade code (`gfx.js`) isn't even loaded.
 - **Medium / High / Max** load `gfx.js` from the same three.js r160 CDN, plus the addons, and add:
-  - a physical sky plus image-based lighting from a CC0 Poly Haven HDRI (alpine `pizzo_pernice_puresky` for the Mountain, `quarry_01_puresky` for Rampage)
+  - a physical sky plus image-based lighting from a CC0 Poly Haven HDRI (blue cloudy sky `kloofendal_48d_partly_cloudy_puresky`, plus `pizzo_pernice_puresky` / `quarry_01_puresky`)
   - ACES tone mapping and PBR materials everywhere
   - soft high-resolution sun shadows that follow the rider (2048 on Medium, 4096 on High and Max)
   - distance haze with aerial perspective

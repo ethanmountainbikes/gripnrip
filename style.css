@@ -182,3 +182,11 @@ body.inshop #shop{left:auto;right:3vw;transform:translateY(-50%);width:min(500px
 #padWiz li.sel b, #padWiz li:hover b { color: #1a160f; }
 #mpAsk button:focus{outline:3px solid #fff;outline-offset:2px}
 #mpAsk .mpBtns{margin:2px 0 8px}
+
+/* Rarity badges in shop */
+.rar{display:inline-block;padding:1px 6px;border-radius:4px;font-weight:700;font-size:11px;letter-spacing:.05em;text-transform:uppercase;margin-right:4px;vertical-align:1px}
+.rar-common{background:rgba(180,188,180,.2);color:#d0d6d0}
+.rar-rare{background:rgba(58,134,255,.26);color:#8ec5ff}
+.rar-epic{background:rgba(168,85,247,.28);color:#d8b4fe}
+.rar-legendary{background:rgba(245,180,40,.32);color:#ffe082;border:1px solid rgba(255,215,90,.45)}
+#shopClose{margin-left:auto;padding:5px 12px;border:1px solid rgba(243,233,210,.35);border-radius:6px;background:rgba(243,233,210,.1);color:#f3e9d2;font:700 14px "Barlow Condensed",sans-serif;cursor:pointer}

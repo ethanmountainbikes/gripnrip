@@ -80,7 +80,6 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const FPV = { state: { on: false }, group: { visible: false }, props: [] };
 const SKY = RAMP ? 0x9cc4e4 : 0xa9cfe6;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(RAMP ? 0xe7b48a : 0xf0b48c, RAMP ? 220 : 160, RAMP ? 3200 : 3400);   // warm horizon haze; Low has no post stack
@@ -155,10 +154,10 @@ function updateDayNight(){
   else { zen.set(0.38, 0.55, 0.82); hor.set(0.78, 0.86, 0.92); }
   scene.fog.color.setRGB(hor.x, hor.y, hor.z);
   const dayAmt = Math.max(0, Math.min(1, (1 - night) * (1 - sunset * 0.9)));
-  if (hdrSky && dayAmt > 0.12){
+  if (hdrSky && dayAmt > 0.08){
     scene.background = hdrSky;
-    scene.backgroundIntensity = 0.35 + dayAmt * 0.85;
-    skyDome.visible = dayAmt < 0.78;
+    scene.backgroundIntensity = 0.45 + dayAmt * 0.7;
+    skyDome.visible = dayAmt < 0.55;
   } else {
     if (!scene.background || !scene.background.isColor) scene.background = new THREE.Color(SKY);
     scene.background.copy(scene.fog.color);
@@ -185,7 +184,7 @@ function updateDayNight(){
   window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), sunset: +sunset.toFixed(3), lamp, rays: sunRays.userData.on || 0, lights: trailLamps.userData.on || 0 };
 }
 let hdrSky = null;
-new RGBELoader().load(RAMP ? 'tex/quarry_01_puresky.hdr' : 'tex/pizzo_pernice_puresky.hdr', t => {
+new RGBELoader().load('tex/kloofendal_48d_partly_cloudy_puresky.hdr', t => {
   t.mapping = THREE.EquirectangularReflectionMapping;
   hdrSky = t;
   window.__hdrSky = true;
@@ -744,6 +743,33 @@ function readInput(){
   // Physical stick up is negative Y. A wheelie arms only when both sticks leave center
   // together and stay up. A right-stick hop is down first, then up, and that up is not a wheelie.
   // Left stick up on its own is just lean. The keyboard backflip key wheelies on the ground.
+  if (TOUCH && TOUCH.active){
+    const t = TOUCH.state;
+    inp.steer = THREE.MathUtils.clamp(inp.steer + t.lx, -1, 1);
+    inp.lean = THREE.MathUtils.clamp(inp.lean + t.ly, -1, 1);
+    inp.lsx = THREE.MathUtils.clamp((inp.lsx || 0) + t.lx, -1, 1);
+    inp.lsy = THREE.MathUtils.clamp((inp.lsy || 0) + t.ly, -1, 1);
+    inp.ry = THREE.MathUtils.clamp((inp.ry || 0) + t.ry, -1, 1);
+    inp.rsy = THREE.MathUtils.clamp((inp.rsy || 0) + t.ry, -1, 1);
+    if (t.trick){
+      const mag = Math.hypot(t.rx, t.ry);
+      if (mag > 0.32){
+        const sec = Math.round(Math.atan2(t.ry, t.rx) / (Math.PI / 4));
+        inp.trick = {0:'right', 1:'dr', 2:'down', 3:'dl', 4:'left', '-4':'left', '-3':'ul', '-2':'up', '-1':'ur'}[sec];
+        inp.trickAmt = Math.min(1, (mag - 0.32) / 0.6);
+      }
+    } else {
+      inp.bank = THREE.MathUtils.clamp((inp.bank || 0) + t.rx, -1, 1);
+      inp.tweak = THREE.MathUtils.clamp((inp.tweak || 0) + t.rx, -1, 1);
+      if (t.ry > 0.5) inp.pumpHold = true;
+      if (t.ry < -0.5) inp.counter = true;
+    }
+    inp.pedal = Math.max(inp.pedal, t.pedal || 0);
+    inp.brake = Math.max(inp.brake, t.brake || 0);
+    if (t.pump) inp.pumpHold = true;
+    if (t.pop){ inp.pop = true; t.pop = false; }
+    if (t.marker){ inp.touchMarker = true; t.marker = false; }
+  }
   const lyS = inp.lsy || 0, ryS = inp.ry || 0, nowMs = performance.now();
   const lsUp = lyS <= -0.62, rsUp = ryS <= -0.62, rsDown = ryS >= 0.5;
   if (rsDown){ stickGate.downAt = nowMs; stickGate.ready = false; }
@@ -758,21 +784,7 @@ function readInput(){
   const held = name => name === 'LT' ? (inp.lt || 0) > 0.45 : name === 'RT' ? (inp.rt || 0) > 0.45 : name === 'LS' ? !!inp.lsHeld : !!(inp.pad && inp.pad[name]);
   inp.spawnClick = held(padBind('spawnClick'));
   inp.spawnMod = held(padBind('spawnMod'));
-  inp.droneHeld = held(padBind('drone'));
   if (inp.wheelieChord || inp.kbWheelie){ inp.pumpHold = false; inp.pop = false; inp.counter = false; }
-  if (TOUCH && TOUCH.active){
-    const t = TOUCH.state;
-    inp.steer = THREE.MathUtils.clamp(inp.steer + t.lx, -1, 1);
-    inp.lean = THREE.MathUtils.clamp(inp.lean + t.ly, -1, 1);
-    inp.bank = THREE.MathUtils.clamp((inp.bank || 0) + t.rx, -1, 1);
-    inp.pedal = Math.max(inp.pedal, t.pedal);
-    inp.brake = Math.max(inp.brake, t.brake);
-    if (t.pump) inp.pumpHold = true;
-    if (t.pop){ inp.pop = true; t.pop = false; }
-    if (t.marker){ inp.touchMarker = true; t.marker = false; }
-    inp.lsy = t.ly; inp.ry = t.ry;
-    if (t.ly <= -0.62 && t.ry <= -0.62) inp.wheelieChord = true;
-  }
   if (window.__forceInp) Object.assign(inp, window.__forceInp);
   return inp;
 }
@@ -926,53 +938,6 @@ function savedCam(){
 }
 let camMode = savedCam(); const drone = {t: 0, p: new THREE.Vector3()};
 let backHold = 0, backWas = false;
-function droneOpts(){
-  const num = (k, d, lo, hi) => { const v = SETTINGS[k]; return typeof v === 'number' && v >= lo && v <= hi ? v : d; };
-  return { speed: num('droneSpeed', 12, 6, 24), tilt: num('droneTilt', 12, 0, 35) * Math.PI/180, dist: num('droneDist', 8, 4, 18), height: num('droneHeight', 4, 2, 12), manual: SETTINGS.droneFly === 'manual' };
-}
-function toggleDrone(){ FPV.state.on = false; }
-function flyDrone(dt, inp){
-  const D = FPV.state; if (!D.on){ FPV.group.visible = false; return; }
-  return;
-  if (S.run || S.countdown > 0){ D.on = false; FPV.group.visible = false; toast('Drone is off during a race'); return; }
-  const opt = droneOpts(); D.manual = opt.manual;
-  // Left stick yaw is the stick only. Arrows also write into steer for the bike, and they are pitch/roll here.
-  let thr = -(inp.lyRaw || 0), yawIn = inp.lsx || 0, pitchIn = inp.rsy || 0, rollIn = inp.bankRaw || 0;
-  if (D.manual){
-    if (keys.KeyW || keys.Space) thr = 1;
-    if (keys.KeyS || keys.ShiftLeft || keys.ShiftRight) thr = -1;
-    if (keys.KeyA) yawIn -= 1; if (keys.KeyD) yawIn += 1;
-    if (keys.ArrowUp) pitchIn = -1; if (keys.ArrowDown) pitchIn = 1;
-    if (keys.ArrowLeft) rollIn = -1; if (keys.ArrowRight) rollIn = 1;
-    yawIn = THREE.MathUtils.clamp(yawIn, -1, 1);
-    inp.steer = 0; inp.lean = 0; inp.bank = 0; inp.pedal = 0; inp.brake = 0; inp.pumpHold = false; inp.pop = false; inp.counter = false; inp.trick = null;
-    S.speed = 0; S.vx = S.vz = S.vy = 0; S.wheelie = false; S.lean = 0; S.pitch = 0; S.air = false; S.y = groundH(S.x, S.z);
-  }
-  stepDrone(D, dt, opt, { groundH, nearTrees, half: HALF }, { x:S.x, y:S.y, z:S.z, yaw:S.yaw || 0 }, { thr, yaw: yawIn, pitch: pitchIn, roll: rollIn });
-  FPV.group.visible = true;
-  FPV.group.position.set(D.x, D.y, D.z);
-  FPV.group.rotation.set(D.pitch, D.yaw, D.roll);
-  for (const p of FPV.props) p.rotation.y = D.spin;
-}
-function droneCamera(){
-  const D = FPV.state, opt = droneOpts();
-  const fx = -Math.sin(D.yaw), fz = -Math.cos(D.yaw);
-  if (D.manual){
-    const up = opt.tilt;
-    camera.position.set(D.x - fx * 0.42, D.y + 0.08, D.z - fz * 0.42);
-    camera.up.set(0, 1, 0);
-    camera.lookAt(D.x + fx * 8, D.y + Math.sin(up) * 8 + D.pitch * 4, D.z + fz * 8);
-  } else {
-    const look = new THREE.Vector3(S.x, S.y + 1.05, S.z);
-    const back = new THREE.Vector3(D.x - look.x, 0, D.z - look.z);
-    if (back.lengthSq() < 0.01) back.set(fx, 0, fz);
-    back.normalize();
-    camera.position.set(D.x + back.x * 2.05, D.y + 0.55, D.z + back.z * 2.05);
-    camera.up.set(0, 1, 0);
-    camera.lookAt(look);
-  }
-  if (camera.fov !== 82){ camera.fov = 82; camera.updateProjectionMatrix(); }
-}
 // ---------- open world: spots, safe respawn, trail runs ----------
 // teleport unlocks: a trail's spot unlocks after you finish that trail once. Flow Line, the park and the meadow are always open.
 const UKEY = RAMP ? 'trailDescent.unlocked.rampage' : 'trailDescent.unlocked';
@@ -1087,7 +1052,6 @@ function respawnSafe(){
   S.crumbs = []; S.crumbT = 0;
 }
 function armCountdown(id){
-  if (FPV.state.on){ FPV.state.on = false; FPV.group.visible = false; toast('Drone is off for the race'); }
   S.countdown = 3; S.countShow = -1; S.countTrail = id; S.run = null;
   S.speed = 0; S.vx = S.vz = S.vy = 0; S.air = false;
 }
@@ -1144,9 +1108,8 @@ function trackWorld(dt){
           else toast('Missed a checkpoint — race stays locked'); }
         else { trickEl.textContent = `${tr.name} in ${fmtTime(time)}  +$${bonus}`; S.trickMsgT = 3.5;
           S.run.cpCount = cps.length;
-          S.best ||= {}; if (shouldSubmit(S.run, FPV.state.on) && (!S.best[tr.name] || time < S.best[tr.name])){ S.best[tr.name] = time; LS.set('trailDescent.best.' + WORLD, S.best); toast(`⭐ NEW BEST! ${tr.name}: ${fmtTime(time)}`); }
-          if (shouldSubmit(S.run, FPV.state.on)){ markCleared(cur.t); if (CLOUD) CLOUD.trail(RAMP ? 1 : 0, S.run.t, tr.name, time, S.run.cpt || [], S.run.combo || 0, layoutTag(tr.id)); }
-          else if (FPV.state.on) toast('Drone was out — this race is not ranked');
+          S.best ||= {}; if (shouldSubmit(S.run, false) && (!S.best[tr.name] || time < S.best[tr.name])){ S.best[tr.name] = time; LS.set('trailDescent.best.' + WORLD, S.best); toast(`⭐ NEW BEST! ${tr.name}: ${fmtTime(time)}`); }
+          if (shouldSubmit(S.run, false)){ markCleared(cur.t); if (CLOUD) CLOUD.trail(RAMP ? 1 : 0, S.run.t, tr.name, time, S.run.cpt || [], S.run.combo || 0, layoutTag(tr.id)); }
           else if (!done) toast('Missed a checkpoint — this race is not ranked');
           else toast('This race is not ranked'); }
         if (!unlocked.has(tr.name)){ const pro = trails.find(o => o.unlockAny && o !== tr), wasPro = pro && anyOtherDone(pro); unlocked.add(tr.name); saveUnlocks(); setTimeout(()=>toast(`🔓 Unlocked: ${tr.name} — teleport there any time`), 1200);
@@ -1534,7 +1497,7 @@ const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({color:0xc4a2
 dustPts.frustumCulled = false; scene.add(dustPts);
 const CN = Math.round(48 * DUST_SCALE) + 12, chunkPos = new Float32Array(CN*3), chunkVel = new Float32Array(CN*3), chunkLife = new Float32Array(CN); let chunkI = 0;
 const chunkGeo = new THREE.BufferGeometry(); chunkGeo.setAttribute('position', new THREE.BufferAttribute(chunkPos, 3));
-const chunkPts = new THREE.Points(chunkGeo, new THREE.PointsMaterial({ color: 0x6b4a2c, size: 0.16, transparent: true, opacity: 0.95, depthWrite: false }));
+const chunkPts = new THREE.Points(chunkGeo, new THREE.PointsMaterial({ color: 0x56381e, size: 0.22, transparent: true, opacity: 0.96, depthWrite: false, map: (()=>{ const c=document.createElement('canvas'); c.width=c.height=32; const x=c.getContext('2d'); x.fillStyle='#ffffff'; x.beginPath(); x.moveTo(7,12); x.lineTo(15,5); x.lineTo(25,9); x.lineTo(27,20); x.lineTo(18,27); x.lineTo(6,22); x.closePath(); x.fill(); return new THREE.CanvasTexture(c); })() }));
 chunkPts.frustumCulled = false; scene.add(chunkPts);
 function spawnDust(dt){
   let n = Math.floor((S.dust||0)*S.speed*dt*10*DUST_SCALE + Math.random()); if (!S.dust) n = 0;
@@ -1569,15 +1532,14 @@ function frame(){
   for (const k in inp.pressed) onPress(k);
   backHold = 0; backWas = false;
   if (S.state==='riding' && !S.paused && S.lift){ liftRide(dt, inp); }
-  else if (S.state==='riding' && !S.paused && FPV.state.on && FPV.state.manual){ flyDrone(dt, inp); }
   else if (S.state==='riding' && !S.paused && S.countdown > 0){ tickCountdown(dt); }
   else if (S.state==='riding' && !S.paused){
     acc += dt; const h = 1/120; while (acc >= h){ step(h, inp); acc -= h; }
-    if (FPV.state.on) flyDrone(dt, inp);
     trackWorld(dt); shopProximity(dt); liftProximity(dt); lobbyProximity(dt);
   } else if (S.state!=='riding' && S.state!=='menu') { step(dt, {steer:0,pedal:0,brake:1,jump:false,tx:0,ty:0}); }
   updateSfx({riding: S.state==='riding' && !S.paused, speed:S.speed||0, air:!!S.air && S.crashT<=0, lift:!!S.lift, sliding:!!S.sliding, brake:inp.brake||0, crank:BR.crank(), coasting: (DRV.cadence||0) < 1 && !S.air && (S.speed||0) > 1.5, surface: S.rockT > 0 ? 'rock' : isDirt(S.x,S.z) ? 'dirt' : 'grass', trees: nearTrees(S.x, S.z).length, water: terrainH(S.x, S.z) < 18});
   windU.value += dt; grassField.update(); LOBBYV.update(dt, S);
+  if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !editor.open && !setupOn); }
   if (menu.open) menuFrame(dt, inp);
   const flyF = S.state === 'menu' ? flyover(dt) : null, fX = flyF ? flyF[0] : S.x, fZ = flyF ? flyF[1] : S.z;
   animateLifts(dt); updateChunks(fX, fZ); farU.value.set(fX, fZ, coveredR);
@@ -1634,7 +1596,8 @@ function frame(){
     [camRoll, camRollV] = camSpring(camRoll, camRollV, rollT, dt, 4.2);
     camChest = easeTo(camChest, (S.pitch || 0) * 0.28, dt, 0.2);
     const fpYaw = (S.yaw || 0) + (S.spin || 0);
-    fpCam.yaw = Math.abs(wrapA(fpYaw - fpCam.yaw)) > 1 ? fpYaw : easeAng(fpCam.yaw, fpYaw, dt, 0.11);
+    const spinning360 = S.air && (Math.abs(S.spin || 0) > 0.12 || Math.abs(S.wYaw || 0) > 0.5);
+    fpCam.yaw = (spinning360 || Math.abs(wrapA(fpYaw - fpCam.yaw)) > 1) ? fpYaw : easeAng(fpCam.yaw, fpYaw, dt, 0.11);
     fpCam.pitch = easeTo(fpCam.pitch, (S.pitch || 0) * 0.34, dt, 0.16);
     [fpCam.roll, fpCam.rollV] = camSpring(fpCam.roll, fpCam.rollV, THREE.MathUtils.clamp(-visLean * 0.14, -0.16, 0.16), dt, 5.2);
     const eyeTarget = S.y + 1.56 - (S.susp || 0) * 0.08;
@@ -1672,11 +1635,12 @@ function frame(){
         const bar = bodyPoint(S.x, S.y, S.z, S.yaw, S.pitch || 0, { x: 0, y: 0.98, z: -0.55, name: 'bar', fatal: false });
         fpV.set(bar.x, bar.y, bar.z).project(camera); window.__fp = { fov: +camera.fov.toFixed(1), barNdcY: +fpV.y.toFixed(3), mode: camMode };
       } else { fpCam.on = false; window.__fp = { fov: camera.fov, barNdcY: null, mode: camMode };
+        const cfx = -Math.sin(fpCam.yaw), cfz = -Math.cos(fpCam.yaw);
         const hy = 1.32, fw = 0.36, pitchDn = 0.35 + camChest;
         const chestY = easeTo(fpCam.y ? fpCam.y - 0.24 : S.y + hy, S.y + hy - (S.susp || 0) * 0.06, dt, 0.12);
-        camera.position.set(S.x + fx*fw, chestY, S.z + fz*fw);
-        const rr = Math.sin((fpCam.roll || camRoll) * 0.85); camera.up.set(fz * rr, Math.cos((fpCam.roll || camRoll) * 0.85), -fx * rr);
-        camera.lookAt(S.x + fx*6, chestY - 6*pitchDn*0.4, S.z + fz*6); }
+        camera.position.set(S.x + cfx*fw, chestY, S.z + cfz*fw);
+        const rr = Math.sin((fpCam.roll || camRoll) * 0.85); camera.up.set(cfz * rr, Math.cos((fpCam.roll || camRoll) * 0.85), -cfx * rr);
+        camera.lookAt(S.x + cfx*6, chestY - 6*pitchDn*0.4, S.z + cfz*6); }
       if (camera.near !== 0.08){ camera.near = 0.08; camera.updateProjectionMatrix(); } }
     else if (camMode === 5){ const t = new THREE.Vector3(S.x + sx*5 - fx*1, S.y + 1.2, S.z + sz*5 - fz*1);   // side tracking, locked to this frame
       camPos.copy(t); camera.position.copy(camPos); camera.up.set(0,1,0); camera.lookAt(S.x, S.y + 0.9, S.z); }
@@ -1693,7 +1657,6 @@ function frame(){
       hands: ['handL','handR'].map(n => { const o = BR.root.getObjectByName(n); return !!(o && o.visible && o.parent === BR.root); }),
       head: BR.head.visible, torso: !!BR.parts.torso?.visible, spd: +((S.speed||0)).toFixed(2) }; }
   if (editorApi && editorApi.ownsCamera()) editorApi.applyCamera(camera);
-  if (FPV.state.on && S.state==='riding' && !menu.open && !shopOpen && !bigMap.open && !window.__camSide) droneCamera();
   if (window.__camSide){ const o = window.__camSide, c = Math.cos(S.yaw), s_ = Math.sin(S.yaw); camera.position.set(S.x + c*o.d + Math.sin(S.yaw)*(o.b||0), S.y + (o.h||1.2), S.z - s_*o.d + Math.cos(S.yaw)*(o.b||0)); camera.up.set(0,1,0); camera.lookAt(S.x, S.y + 0.9, S.z); }   // test hook: side camera for pose screenshots
   if (flyF) flyover(0);
   else if (shopOpen) shopCam(dt);   // main menu: flyover camera replaces the chase cam
@@ -1957,7 +1920,7 @@ const PAGES = {
     <p><b>Fonts:</b> Bebas Neue & Barlow Condensed (SIL Open Font License, Google Fonts).</p>
     <p><b>Name filter word list:</b> List of Dirty, Naughty, Obscene, and Otherwise Bad Words by Shutterstock (LDNOOBW), CC BY 4.0.</p>
     <p><b>Trick references:</b> Red Bull slopestyle trick dictionary, X Games BMX Tricktionary, riding.guide.</p>
-    <p><b>Skies, textures and HDRIs:</b> CC0 from Poly Haven (polyhaven.com). Daytime sky uses pizzo_pernice_puresky (Mountain) and quarry_01_puresky (Rampage). Textures: sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock.</p>
+    <p><b>Skies, textures and HDRIs:</b> CC0 from Poly Haven (polyhaven.com). Daytime blue sky with clouds uses kloofendal_48d_partly_cloudy_puresky (plus pizzo_pernice_puresky / quarry_01_puresky lighting). Textures: sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock.</p>
     <p><b>Engine:</b> three.js (MIT).</p></div>`, items:[{label:'‹ Back', act:back}]}),
   controls: () => ({title:'CONTROLS', html:'<p class="mpNote">Select a row, then press the new key or button. A shared control (map and drone, camera reset and shop, shift-up and emote, brake and the respawn modifier) is not a conflict. Wheelie, hop, and stick tricks stay on the sticks.</p>', items: controlItems()}),
   pause: () => ({title:'PAUSED', items:[
@@ -2236,15 +2199,16 @@ function renderShop(){
       <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : b.price ? '$'+b.price.toLocaleString() : 'FREE'}</div></div>`; }).join(''); }
   else if (t === 'outfit'){ const items = OUTFITS, cur = equippedOutfit(BIKE); applySkins(['outfit', items[shopSel] || items[0]]);
     $('shopList').innerHTML = `<div class="skinNote">Full outfit · in-game DOLLAHS only · on your <b>${BIKE.name}</b></div>` + items.map((it,i) => { const own = outfitOwned(it), eq = cur && cur.id === it.id;
-      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${hex(it.a)}"></div><div class="bn"><b>${it.name}</b><small>${rarityOf(it)} · ${it.desc}</small></div>
+      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${hex(it.a)}"></div><div class="bn"><b>${it.name}</b><small><span class="rar rar-${rarityOf(it).toLowerCase()}">${rarityOf(it)}</span> ${it.desc}</small></div>
       <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : '$'+it.price.toLocaleString()}</div></div>`; }).join(''); }
   else { const items = SKINS[t], cur = equippedSkin(BIKE, t); applySkins([t, items[shopSel]]);   // live 3D preview of the highlighted item
     $('shopList').innerHTML = `<div class="skinNote">Cosmetic only · equipped on your <b>${BIKE.name}</b></div>` + items.map((it,i) => { const own = isOwned(t, it), eq = cur === it;
-      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${swatch(it,t)}"></div><div class="bn"><b>${it.name}</b><small>${rarityOf(it)}${it.desc ? ' · ' + it.desc : ''}</small></div>
+      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${swatch(it,t)}"></div><div class="bn"><b>${it.name}</b><small><span class="rar rar-${rarityOf(it).toLowerCase()}">${rarityOf(it)}</span>${it.desc ? ' ' + it.desc : ''}</small></div>
       <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : '$'+it.price.toLocaleString()}</div></div>`; }).join(''); }
   $('shopList').querySelector('.sel')?.scrollIntoView({block:'nearest'});
   $('shopList').querySelectorAll('.bike').forEach((el, i) => { el.onclick = () => { shopSel = i; shopKey('Enter'); }; });
   $('shopTabs').querySelectorAll('.tab').forEach((el, i) => { el.onclick = () => { shopTab = i; shopSel = 0; renderShop(); }; });
+  const sb = document.getElementById('shopClose'); if (sb) sb.onclick = () => closeShop();
 }
 function shopKey(code){
   const n = shopItems().length;
@@ -2600,7 +2564,7 @@ editorApi = createEditor({
 openMenu('main'); setTimeout(() => $('loading').classList.add('done'), 300);
 teleport(spotI, true);
 window.__features = features; Object.defineProperty(window, '__nameDlg', { get: () => nameDlg, configurable: true }); window.__respawn = () => respawnSafe(); window.__game = S; window.__readInput = readInput; window.__emoteFrame = emoteFrame;
-window.__drone = FPV.state; window.__droneToggle = toggleDrone; window.__droneFly = (dt, inp) => flyDrone(dt, inp || {steer:0, lyRaw:0, bankRaw:0, rsy:0}); window.__saveSettings = saveSettings; window.__settings = SETTINGS; window.__bail = () => crash('Bail!'); window.__ragdoll = rag; window.__ragdollReport = () => rag.on ? ragdollReport(rag, groundH) : null; window.__groundH = groundH; window.__lift = i => startLift(i); window.__world = { LIFTS, connectors, trails, features, spots, PARK, SHOP, terrainH, featH, isDirt, nearTrails, base, inPark, treesInCell, trailDist };
+window.__saveSettings = saveSettings; window.__settings = SETTINGS; window.__bail = () => crash('Bail!'); window.__ragdoll = rag; window.__ragdollReport = () => rag.on ? ragdollReport(rag, groundH) : null; window.__groundH = groundH; window.__lift = i => startLift(i); window.__world = { LIFTS, connectors, trails, features, spots, PARK, SHOP, terrainH, featH, isDirt, nearTrails, base, inPark, treesInCell, trailDist };
 window.__race = { open: raceOpen, mark: markCleared, cleared: () => cleared, submit: run => shouldSubmit(run, false) };
 window.__editor = editorApi;
 window.__lobby = { LOBBY, view: LOBBYV, spot: LOBBY_SPOT, tick: dt => lobbyProximity(dt), back: () => backToLobby(), boardsAt: openBoardsAt, menu: () => ({ open: menu.open, page: menu.page, cat: LB_CATS[LBV.cat].id, trail: LBV.trail }), fromGate: () => editorFromGate };

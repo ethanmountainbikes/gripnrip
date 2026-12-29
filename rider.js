@@ -50,7 +50,7 @@ export function buildBikeRider(frameMat, opts = {}){
   const M = { rubber: std(0x151515, 0.95), black: std(0x1c1c1e, 0.55, 0.3), alu: std(0xb8bcc2, 0.3, 0.9), steel: std(0x8a8f96, 0.35, 0.9),
     gold: std(0xc9a24a, 0.25, 0.9), lower: std(0x111111, 0.4, 0.4), spring: std(0xff6a00, 0.4, 0.3), saddle: std(0x202020, 0.8),
     jersey: std(0xff7a12, 0.85), jersey2: std(0xf2f2f2, 0.85), pants: std(0x23283a, 0.9), shoe: std(0x2a2a2a, 0.8), sole: std(0x111111, 0.9),
-    glove: std(0x1d1d1d, 0.85), helmet: std(0x141416, 0.75, 0.05), helmet2: std(0x3a3b40, 0.6), visor: std(0x222222, 0.5),
+    glove: std(0x1d1d1d, 0.85), helmet: std(0x242830, 0.48, 0.12), helmet2: std(0xd8dde6, 0.38, 0.2), visor: std(0x222222, 0.5),
     lens: new THREE.MeshStandardMaterial({color:0x3a6ea8, roughness:0.05, metalness:0.9}), skin: std(0xd9a27a, 0.7), pad: std(0x333333, 0.8), strap: std(0x111111, 0.8), cape: new THREE.MeshStandardMaterial({color:0x1f5fbf, roughness:0.7, side:THREE.DoubleSide}), frame: frameMat };
   const root = new THREE.Group();
   // ---- bike geometry (side view anchors) ----
@@ -187,14 +187,27 @@ export function buildBikeRider(frameMat, opts = {}){
     H(new THREE.CapsuleGeometry(0.032, 0.12, 4, 10).scale(1, 1, 0.5), M.black, 0, 0.015, -0.145, 0, 0, Math.PI/2);
     H(new THREE.TorusGeometry(0.137, 0.008, 6, 28).scale(0.96, 1.14, 1), M.strap, 0, 0.015, 0.0, Math.PI/2);   // goggle strap
     } else {
-      // Rounded full-face shell: a lathe with a brow, a cheek and a chin, then a dark opening and a lens. No logos.
+      // Detailed full-face MTB helmet: contoured shell, crown aero ridge, rear/brow vents, peak visor, chin guard, goggle strap + rear clasp, and reflective lens.
       const shellPts = [[0.02,-0.145],[0.078,-0.132],[0.112,-0.09],[0.128,-0.03],[0.132,0.04],[0.118,0.1],[0.078,0.145],[0.03,0.162],[0,0.166]].map(([x,y]) => new THREE.Vector2(x, y));
       const shell = new THREE.Mesh(new THREE.LatheGeometry(shellPts, 28).scale(1, 1, 1.12), M.helmet); shell.castShadow = true; head.add(shell);
-      const peak = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 10).scale(1.35, 0.18, 0.7), M.helmet); peak.position.set(0, 0.09, -0.12); peak.rotation.x = 0.35; peak.castShadow = true; head.add(peak);
+      // Center aero spine & side accent ribs so the helmet reads with crisp form from behind and side
+      H(new THREE.BoxGeometry(0.042, 0.02, 0.21), M.helmet2, 0, 0.156, 0.015, 0.14);
+      for (const s of [-1, 1]){
+        H(new THREE.BoxGeometry(0.022, 0.018, 0.16), M.helmet2, s*0.072, 0.124, 0.02, 0.18, 0, s*0.32);
+        // Rear exhaust vents & brow vents
+        H(new THREE.BoxGeometry(0.036, 0.022, 0.016), M.visor, s*0.052, 0.052, 0.136, -0.22, s*0.28);
+        H(new THREE.BoxGeometry(0.032, 0.018, 0.016), M.visor, s*0.044, -0.02, 0.132, -0.1, s*0.24);
+      }
+      // Lower rear rim trim
+      H(new THREE.TorusGeometry(0.114, 0.01, 8, 24).scale(0.98, 1.08, 1), M.helmet2, 0, -0.095, 0.01, Math.PI/2 + 0.12);
+      const peak = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 10).scale(1.38, 0.16, 0.78), M.helmet); peak.position.set(0, 0.095, -0.125); peak.rotation.x = 0.34; peak.castShadow = true; head.add(peak);
+      H(new THREE.BoxGeometry(0.08, 0.008, 0.04), M.helmet2, 0, 0.114, -0.162, 0.34);
       const chin = new THREE.Mesh(new THREE.SphereGeometry(0.07, 18, 14).scale(1.35, 0.55, 0.95), M.helmet); chin.position.set(0, -0.1, -0.07); chin.castShadow = true; head.add(chin);
       const lens = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.1, 6, 16), M.lens); lens.rotation.z = Math.PI/2; lens.position.set(0, -0.008, -0.145); head.add(lens);
       const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.09, 4, 12).scale(1, 1, 0.35), M.black); pad.rotation.z = Math.PI/2; pad.position.set(0, -0.008, -0.125); head.add(pad);
-      H(new THREE.TorusGeometry(0.126, 0.008, 8, 28).scale(0.98, 1.08, 1), M.strap, 0, 0.01, 0, Math.PI/2);
+      // Wide goggle strap + metallic rear clasp
+      H(new THREE.TorusGeometry(0.129, 0.012, 8, 28).scale(0.99, 1.11, 1), M.strap, 0, 0.008, 0.004, Math.PI/2);
+      H(new THREE.BoxGeometry(0.042, 0.026, 0.016), M.alu, 0, 0.008, 0.146);
     } }
   { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d'); c.fillStyle = '#1a120c'; c.beginPath(); c.arc(40, 50, 10, 0, 7); c.arc(88, 50, 10, 0, 7); c.fill(); c.lineWidth = 9; c.strokeStyle = '#1a120c'; c.beginPath(); c.arc(64, 64, 34, 0.2*Math.PI, 0.8*Math.PI); c.stroke();
     const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; bean.face = new THREE.Group(); bean.face.visible = false; head.add(bean.face);
