@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { buildRideWheel, fitWheelRadius, WHEEL_OUTER } from './wheels.js';
 
 const BIKE_URL = new URL('./models/bike.glb', import.meta.url);
 const RIDER_URL = new URL('./models/rider.glb', import.meta.url);
@@ -199,6 +200,21 @@ export function mountRideModels(br, opts = {}){
     const origSusp = br.setSusp;
     br.setSusp = (f, r) => { const out = origSusp(f, r); try { susp(f, r); } catch (e) {} return out; };
     if (wheelF && wheelR){ br.wheels.length = 0; br.wheels.push(wheelF, wheelR); }
+    // The source tyre mesh is a coarse casing on a broken magenta atlas, so the rubber reads thick, jagged, and wrongly coloured.
+    // Keep the model axles and spin pivots, and draw a round mountain-bike wheel on each one.
+    const dress = (pivot, node, rear) => {
+      if (!pivot || !node) return;
+      node.traverse(o => { if (o.isMesh) o.visible = false; });
+      const wheel = buildRideWheel(low, rear);
+      pivot.add(wheel);
+      fitWheelRadius(wheel, node, WHEEL_OUTER);
+    };
+    dress(wheelF, node('wheel_F'), false);
+    dress(wheelR, node('wheel_R'), true);
+    const barMesh = node('handlebar_mesh');
+    if (barMesh && barMesh.isMesh){
+      barMesh.material = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.55, metalness: 0.25 });
+    }
     // The procedural bike stays in the tree (so a later failure still has it) but is not drawn.
     hideBikeMeshes(br.frameG); hideBikeMeshes(br.steerG);
     // Ghost the procedural body so the chase cam still reports those parts as visible,

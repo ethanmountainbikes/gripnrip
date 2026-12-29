@@ -1434,3 +1434,26 @@ export function editorActive(){ return editorOn; }
 export function editorFeatures(){ return editorFeats; }
 export function editorClearR(){ return EDITOR_CLEAR; }
 export function inLake(x, z){ return !RAMP && Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r; }
+// Night trail lamps sit beside the dirt, clear of the riding line and of jump landings.
+export function trailLightSpots(step = 18){
+  const out = [], side = W + 1.9;
+  for (let t = 0; t < trails.length; t++){
+    const tr = trails[t];
+    if (!tr.pts || tr.pts.length < 2) continue;
+    let acc = 0, next = 10;
+    for (let i = 1; i < tr.pts.length; i++){
+      const ax = tr.pts[i - 1][0], az = tr.pts[i - 1][1], bx = tr.pts[i][0], bz = tr.pts[i][1];
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+      while (next <= acc + len){
+        const u = (next - acc) / len, x0 = ax + dx * u, z0 = az + dz * u;
+        const px = -dz / len, pz = dx / len, sgn = ((i + t) & 1) ? 1 : -1;
+        const x = x0 + px * side * sgn, z = z0 + pz * side * sgn;
+        if (trailDist(x, z) >= W + 1.15 && featClear(x, z) >= 9 && !inLake(x, z) && Math.max(Math.abs(x), Math.abs(z)) < HALF - 8)
+          out.push({ x, z, y: terrainH(x, z) });
+        next += step;
+      }
+      acc += len;
+    }
+  }
+  return out;
+}

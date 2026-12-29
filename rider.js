@@ -2,6 +2,7 @@
 // Bike space: +y up, front of the bike = -z, rider's right = +x. Units: metres.
 import * as THREE from 'three';
 import { mountRideModels } from './ridermodel.js';
+import { buildRideWheel } from './wheels.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
@@ -44,6 +45,7 @@ vec3 skinCol(vec3 p){ p *= uScale;
 
 export function buildBikeRider(frameMat, opts = {}){
   const legacy = !!opts.legacy;
+  const lowGfx = !!opts.low;
   const std = (c, r=0.6, m=0) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m});
   const M = { rubber: std(0x151515, 0.95), black: std(0x1c1c1e, 0.55, 0.3), alu: std(0xb8bcc2, 0.3, 0.9), steel: std(0x8a8f96, 0.35, 0.9),
     gold: std(0xc9a24a, 0.25, 0.9), lower: std(0x111111, 0.4, 0.4), spring: std(0xff6a00, 0.4, 0.3), saddle: std(0x202020, 0.8),
@@ -96,20 +98,9 @@ export function buildBikeRider(frameMat, opts = {}){
   for (const g of GRIP){ sb.add(new THREE.CylinderGeometry(0.017, 0.017, 0.13, 12), M.rubber, at(g.x, g.y, g.z, 0, 0, Math.PI/2));
     sb.add(new THREE.CapsuleGeometry(0.008, 0.09, 3, 6), M.alu, at(g.x*0.78, g.y + 0.008, g.z - 0.05, 0, Math.sign(g.x)*0.4, Math.PI/2)); }
   lb.add(new THREE.SphereGeometry(0.028, 10, 8).scale(0.8, 1.1, 1.3), M.black, at(-0.1, FA.y + 0.09, FA.z + 0.07));
-  // wheels: knobby tyre, rim, 28 spokes, hub, 203/180 mm rotors
+  // wheels: round casing, small tread blocks, visible spokes. The loaded bike model swaps these for the same shape.
   const wheels = [];
-  const makeWheel = (center, parent, rear) => { const w = new THREE.Group(); w.position.copy(center); parent.add(w); const wb = new Bucket();
-    const ry = at(0,0,0,0,Math.PI/2,0);
-    wb.add(new THREE.TorusGeometry(R - 0.032, 0.042, 8, 28), M.rubber, ry); wb.add(new THREE.TorusGeometry(R - 0.07, 0.014, 6, 24), M.black, ry);
-    const knob = new THREE.SphereGeometry(0.012, 5, 4);
-    for (let i = 0; i < 16; i++){ const a = i/16*Math.PI*2;
-      for (const sx of i%2 ? [-0.028, 0.028] : [0]) { const r = R - 0.03 + (sx ? 0.03 : 0.04); wb.add(knob, M.rubber, new THREE.Matrix4().compose(V(sx, Math.cos(a)*r, Math.sin(a)*r), new THREE.Quaternion(), V(1, sx ? 0.7 : 1.15, 1.3))); } }
-    wb.add(new THREE.CylinderGeometry(0.028, 0.028, 0.12, 12), M.black, at(0,0,0,0,0,Math.PI/2));
-    for (let i = 0; i < 16; i++){ const a = i/16*Math.PI*2, side = i%2 ? 0.03 : -0.03, a0 = a + (i%4<2 ? 0.25 : -0.25);
-      const p0 = V(side, Math.cos(a0)*0.03, Math.sin(a0)*0.03), p1 = V(0, Math.cos(a)*(R-0.08), Math.sin(a)*(R-0.08)); wb.add(new THREE.CylinderGeometry(0.0022, 0.0022, p0.distanceTo(p1), 4), M.steel, between(p0, p1)); }
-    const rr = rear ? 0.09 : 0.1; wb.add(new THREE.CylinderGeometry(rr, rr, 0.003, 32), M.steel, at(-0.072, 0, 0, 0, 0, Math.PI/2)); wb.add(new THREE.CylinderGeometry(0.045, 0.045, 0.005, 6), M.black, at(-0.072, 0, 0, 0, 0, Math.PI/2));
-    if (rear) for (let k = 0; k < 9; k++) wb.add(new THREE.CylinderGeometry(0.02 + k*0.0048, 0.02 + k*0.0048, 0.003, 20), M.steel, at(0.04 + k*0.004, 0, 0, 0, 0, Math.PI/2));
-    wb.build(w); wheels.push(w); };
+  const makeWheel = (center, parent, rear) => { const w = buildRideWheel(lowGfx, rear); w.position.copy(center); parent.add(w); wheels.push(w); };
   makeWheel(FA, forkLow, false); makeWheel(RA, swingIn, true);
   // crankset: arms + flat pedals with pins (rotating group on the frame)
   const crank = new THREE.Group(); crank.position.copy(BB); frameG.add(crank); const pedals = [];

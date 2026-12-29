@@ -13,7 +13,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby, biomeAt, LAKE, inLake, editorActive, editorFeatures, EDITOR_ORIGIN } from './world.js';
+import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby, biomeAt, LAKE, inLake, editorActive, editorFeatures, EDITOR_ORIGIN, trailLightSpots } from './world.js';
 import { createLobby } from './lobby.js';
 import { readPad, padFamily, glyph, padText, needsSetup, loadProfiles, GLYPHS } from './pad.js';
 import { createPadWizard } from './padwiz.js';
@@ -89,7 +89,7 @@ const hemi = new THREE.HemisphereLight(RAMP ? 0xf0c8a4 : 0xf0c4d4, RAMP ? 0x9a55
 scene.add(hemi);
 const SUN_DIR = new THREE.Vector3(0.45, 0.62, 0.3).normalize();
 const sun = new THREE.DirectionalLight(0xffe4b8, 2.85);
-sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Math.max(512, Q.shadow), Math.max(512, Q.shadow)); sun.shadow.radius = 3;
+sun.castShadow = Q.shadow > 0; sun.shadow.mapSize.set(Math.max(512, Q.shadow), Math.max(512, Q.shadow)); sun.shadow.radius = (SETTINGS.gfx || 'low') === 'low' ? 2 : 3;
 Object.assign(sun.shadow.camera, {left:-40,right:40,top:40,bottom:-40,near:1,far:160});
 sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.1;   // a little more bias so flat rock faces do not stripe
 scene.add(sun, sun.target);
@@ -143,14 +143,21 @@ function updateDayNight(){
   skyDome.material.uniforms.uMoon.value.set(-SUN_DIR.x, Math.max(0.15, -SUN_DIR.y), -SUN_DIR.z).normalize();
   skyDome.material.uniforms.uNight.value = night;
   const zen = skyDome.material.uniforms.uZen.value, hor = skyDome.material.uniforms.uHor.value;
+  const sunset = THREE.MathUtils.clamp(1 - Math.abs(sunY) / 0.32, 0, 1) * (1 - night * 0.25);
   if (night > 0.55){ zen.set(0.04, 0.06, 0.14); hor.set(0.08, 0.1, 0.18); }
+  else if (sunset > 0.08){
+    zen.set(0.38, 0.55, 0.82).lerp(new THREE.Vector3(0.42, 0.22, 0.52), sunset);
+    hor.set(0.78, 0.86, 0.92).lerp(new THREE.Vector3(0.98, 0.46, 0.32), sunset);
+    if (sunset > 0.55) hor.lerp(new THREE.Vector3(0.96, 0.40, 0.58), (sunset - 0.55) / 0.45);
+  }
   else if (dawn > 0.2){ zen.set(0.42, 0.28, 0.55); hor.set(0.98, 0.55, 0.28); }
   else { zen.set(0.38, 0.55, 0.82); hor.set(0.78, 0.86, 0.92); }
   scene.fog.color.setRGB(hor.x, hor.y, hor.z);
   scene.background.copy(scene.fog.color);
-  sun.intensity = THREE.MathUtils.lerp(2.85, 0.12, night);
-  sun.color.set(night > 0.5 ? 0x9bb0d0 : dawn > 0.25 ? 0xffc48a : 0xffe4b8);
-  hemi.intensity = THREE.MathUtils.lerp(0.72, 0.28, night);
+  sun.intensity = THREE.MathUtils.lerp(3.15, 0.12, night) * (1 - sunset * 0.12);
+  sun.color.set(night > 0.5 ? 0x9bb0d0 : sunset > 0.25 ? 0xff8a4e : 0xffc56a);
+  hemi.color.set(sunset > 0.2 ? 0xffc2a0 : 0xffd7a4);
+  hemi.intensity = THREE.MathUtils.lerp(0.78, 0.28, night);
   renderer.toneMappingExposure = THREE.MathUtils.lerp(1.05, 0.88, night);
   stars.material.opacity = night * 0.95; stars.position.copy(camera.position);
   moonMesh.visible = night > 0.25;
@@ -162,9 +169,83 @@ function updateDayNight(){
   headlight.target.position.set(S.x + fx * 18, S.y + 0.2, S.z + fz * 18);
   if (waterMesh){ waterMesh.material.roughness = night > 0.4 ? 0.08 : 0.18; waterMesh.material.metalness = 0.55; }
   frameMat.roughness = night > 0.4 ? 0.22 : 0.4; frameMat.metalness = night > 0.4 ? 0.55 : 0.3;
-  window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), lamp };
+  updateTrailLights(night);
+  updateSunRays(night, sunset, sunY);
+  window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), sunset: +sunset.toFixed(3), lamp, rays: sunRays.userData.on || 0, lights: trailLamps.userData.on || 0 };
 }
 let waterMesh = null;
+const LOW_GFX = (SETTINGS.gfx || 'low') === 'low';
+const trailLamps = (() => {
+  const spots = trailLightSpots(LOW_GFX ? 24 : 16);
+  const g = new THREE.Group(); g.name = 'trailLamps';
+  const postGeo = new THREE.CylinderGeometry(0.05, 0.07, 2.1, LOW_GFX ? 5 : 7);
+  const bulbGeo = new THREE.SphereGeometry(0.34, LOW_GFX ? 6 : 8, LOW_GFX ? 5 : 6);
+  const glowGeo = new THREE.SphereGeometry(0.85, LOW_GFX ? 6 : 8, LOW_GFX ? 5 : 6);
+  const postMat = new THREE.MeshLambertMaterial({ color: 0x3a332c });
+  const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
+  const glowMat = new THREE.MeshBasicMaterial({ color: 0xffc56a, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+  const posts = new THREE.InstancedMesh(postGeo, postMat, Math.max(1, spots.length));
+  const bulbs = new THREE.InstancedMesh(bulbGeo, bulbMat, Math.max(1, spots.length));
+  const glows = new THREE.InstancedMesh(glowGeo, glowMat, Math.max(1, spots.length));
+  const m = new THREE.Matrix4();
+  spots.forEach((p, i) => {
+    m.makeTranslation(p.x, p.y + 1.05, p.z); posts.setMatrixAt(i, m);
+    m.makeTranslation(p.x, p.y + 2.2, p.z); bulbs.setMatrixAt(i, m);
+    m.makeTranslation(p.x, p.y + 2.2, p.z); glows.setMatrixAt(i, m);
+  });
+  posts.count = bulbs.count = glows.count = spots.length;
+  posts.instanceMatrix.needsUpdate = true; bulbs.instanceMatrix.needsUpdate = true; glows.instanceMatrix.needsUpdate = true;
+  posts.computeBoundingSphere(); bulbs.computeBoundingSphere(); glows.computeBoundingSphere();
+  posts.castShadow = false; bulbs.frustumCulled = false; posts.frustumCulled = false; glows.frustumCulled = false;
+  g.add(posts, bulbs, glows); g.userData = { spots, bulbs, glows, on: 0 };
+  scene.add(g);
+  return g;
+})();
+function updateTrailLights(night){
+  const on = THREE.MathUtils.smoothstep(night, 0.28, 0.62);
+  trailLamps.userData.on = +on.toFixed(3);
+  trailLamps.visible = on > 0.02;
+  const c = trailLamps.userData.bulbs.material.color;
+  c.setRGB(0.7 + 0.3 * on, 0.5 + 0.4 * on, 0.18 + 0.35 * on);
+  if (trailLamps.userData.glows) trailLamps.userData.glows.material.opacity = 0.15 + 0.4 * on;
+}
+const sunRays = (() => {
+  const g = new THREE.Group(); g.name = 'sunRays'; g.userData.on = 0;
+  const n = LOW_GFX ? 4 : 7;
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  for (let i = 0; i < n; i++){
+    const shaft = new THREE.Mesh(new THREE.PlaneGeometry(LOW_GFX ? 1.8 : 2.3, LOW_GFX ? 16 : 20), mat);
+    shaft.frustumCulled = false; g.add(shaft);
+  }
+  scene.add(g);
+  return g;
+})();
+function updateSunRays(night, sunset, sunY){
+  const day = sunY > 0.08 && night < 0.45;
+  const trees = [];
+  if (day){
+    const cx = camera.position.x, cz = camera.position.z, ci = Math.floor(cx / TCELL), cj = Math.floor(cz / TCELL);
+    for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const t of treesInCell(i, j)){
+      const dx = t.x - cx, dz = t.z - cz, d = Math.hypot(dx, dz);
+      if (d < 32 && d > 3) trees.push(t);
+    }
+    trees.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
+  }
+  const want = day && trees.length ? (LOW_GFX ? 0.28 : 0.34) * Math.min(1, 0.45 + sunY * 0.5) * (1 - sunset * 0.2) : 0;
+  sunRays.userData.on = +want.toFixed(3);
+  sunRays.visible = want > 0.01;
+  sunRays.children.forEach(s => { s.material.opacity = want; });
+  if (!sunRays.visible) return;
+  const up = new THREE.Vector3(0, 1, 0);
+  for (let i = 0; i < sunRays.children.length; i++){
+    const shaft = sunRays.children[i];
+    const tr = trees[i % trees.length];
+    const gy = groundH(tr.x, tr.z);
+    shaft.position.set(tr.x - SUN_DIR.x * 2.2, gy + 6.2, tr.z - SUN_DIR.z * 2.2);
+    shaft.up.copy(SUN_DIR);
+    shaft.lookAt(camera.position);
+  }
+}
 
 // distant mountains (follow camera horizontally)
 const mountains = new THREE.Group(); mountains.visible = false;   // replaced by real distant terrain
@@ -507,6 +588,15 @@ const BR = makeRider(frameMat); rig.add(BR.root); const wheels = BR.wheels;   //
 window.__riderStats = BR.stats;
 scene.add(bike);
 bike.traverse(o=>{ if(o.isMesh) o.castShadow=true; });
+const lowShadow = (() => {
+  if ((SETTINGS.gfx || 'low') !== 'low') return null;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+  const c = cv.getContext('2d'), g = c.createRadialGradient(32, 32, 4, 32, 32, 30);
+  g.addColorStop(0, 'rgba(20,16,10,0.42)'); g.addColorStop(1, 'rgba(20,16,10,0)');
+  c.fillStyle = g; c.fillRect(0, 0, 64, 64);
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 1.5), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.renderOrder = 1; scene.add(m); return m;
+})();
 
 // ---------- Input ----------
 const keys = {};
@@ -1429,7 +1519,10 @@ function frame(){
     if (tr_ >= 0.995 && !S.bottomed){ S.bottomed = true; sfxLand(18); } else if (tr_ < 0.8) S.bottomed = false; }
   }
   spawnDust(dt);
-  for (const w of wheels) w.rotation.x -= S.speed*dt/0.36;
+  // The loaded bike faces the trail after a 180° turn, so its axle spin is opposite the procedural rig.
+  const wheelSpin = (BR.model && BR.model.ready) ? 1 : -1;
+  for (const w of wheels) w.rotation.x += wheelSpin * S.speed*dt/0.36;
+  if (lowShadow){ lowShadow.position.set(S.x - SUN_DIR.x * 0.35, groundH(S.x, S.z) + 0.04, S.z - SUN_DIR.z * 0.35); lowShadow.visible = S.state === 'riding' && (window.__day ? window.__day.night < 0.7 : true); }
   // camera
   const ch = S.travel ?? S.yaw; const fx = -Math.sin(ch), fz = -Math.cos(ch);
   const cm = camMode < 3 ? camMode : 0, back = [5.2,8,3.4][cm];
