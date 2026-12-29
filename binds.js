@@ -10,7 +10,7 @@ export const KB_DEFAULT = {
   trick: 'KeyC', barspin: 'KeyU',
   respawn: 'KeyR', camera: 'KeyV', camReset: 'KeyX',
   gearUp: 'KeyG', gearDown: 'KeyF',
-  pause: 'KeyP', map: 'KeyM', drone: 'KeyZ', help: 'KeyH', shop: 'KeyO',
+  pause: 'KeyP', map: 'KeyM', help: 'KeyH', shop: 'KeyO',
   spawn: 'KeyN', emote: 'KeyT',
   editorUndo: 'F6', editorRedo: 'F7', editorTest: 'F8', editorRotate: 'F9',
   editorBigger: 'Equal', editorSmaller: 'Minus',
@@ -20,7 +20,7 @@ export const KB_DEFAULT = {
 
 export const PAD_DEFAULT = {
   respawn: 'B', camera: 'Y', camReset: 'X', pause: 'Start',
-  map: 'Back', drone: 'Back', shop: 'X',
+  map: 'Back', shop: 'X',
   gearUp: 'DU', gearDown: 'DD', spotPrev: 'DL', spotNext: 'DR', emote: 'DU',
   brake: 'LT', pedal: 'RT',
   spawnClick: 'LS', spawnMod: 'LT',
@@ -29,7 +29,7 @@ export const PAD_DEFAULT = {
 
 // Same physical control on purpose: tap versus hold, or a two-button combo.
 const SHARE = [
-  ['map', 'drone'], ['camReset', 'shop'], ['gearUp', 'emote'], ['brake', 'spawnMod'],
+  ['camReset', 'shop'], ['gearUp', 'emote'], ['brake', 'spawnMod'],
 ];
 
 export const ACTIONS = [
@@ -41,8 +41,8 @@ export const ACTIONS = [
   ['trick', 'Trick modifier'], ['barspin', 'Barspin'],
   ['respawn', 'Respawn'], ['camera', 'Next camera'], ['camReset', 'Reset camera'],
   ['gearUp', 'Shift up'], ['gearDown', 'Shift down'],
-  ['pause', 'Pause'], ['map', 'Map'], ['drone', 'FPV drone'], ['help', 'Controls help'], ['shop', 'Bike shop'],
-  ['spawn', 'Respawn point'], ['emote', 'Emote wheel'],
+  ['pause', 'Pause'], ['map', 'Map'], ['help', 'Controls help'], ['shop', 'Bike shop'],
+  ['spawn', 'Session marker'], ['emote', 'Emote wheel'],
   ['editorUndo', 'Editor undo'], ['editorRedo', 'Editor redo'], ['editorTest', 'Editor test ride'],
   ['editorRotate', 'Editor rotate'], ['editorBigger', 'Editor bigger'], ['editorSmaller', 'Editor smaller'],
   ['spotPrev', 'Previous teleport'], ['spotNext', 'Next teleport'],
@@ -109,7 +109,7 @@ export function actionLabel(id) {
 }
 
 // Stopped or rolling slower than this can set a respawn point. Faster than this is still riding.
-export const SPAWN_SLOW = 3;
+export const SPAWN_SLOW = 6;
 
 // Why a point cannot be set, or null when the rider is stopped on rideable ground.
 export function spawnDenied(rider) {

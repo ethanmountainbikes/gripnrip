@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { buildBikeRider } from './rider.js';
-import { createDrone, stepDrone } from './drone.js';
 import { spawnRagdoll, stepRagdoll, ragdollReport } from './ragdoll.js';
 import { longAccel, gripRate, landingCall, landingKeep, hopVy, pumpStroke, wheelieStep, axleXZ, supportPitch, bodyPoint, BODY_POINTS, fakieAim, WHEEL_R } from './ridephys.js';
 import { initNet, NAME_A, NAME_B, EMOTES, cleanCode } from './net.js';
@@ -79,7 +78,7 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
 document.body.prepend(renderer.domElement);
 const scene = new THREE.Scene();
-const FPV = createDrone(); scene.add(FPV.group);
+const FPV = { state: { on: false }, group: { visible: false }, props: [] };
 const SKY = RAMP ? 0x9cc4e4 : 0xa9cfe6;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(RAMP ? 0xe7b48a : 0xf0b48c, RAMP ? 220 : 160, RAMP ? 3200 : 3400);   // warm horizon haze; Low has no post stack
@@ -718,7 +717,9 @@ function readInput(){
   if (Math.abs(lyS) <= 0.3 && Math.abs(ryS) <= 0.3 && !recentDown) stickGate.ready = true;
   else if ((lsUp || rsUp) && !(lsUp && rsUp)) stickGate.ready = false;
   if (rsUp && recentDown) inp.pop = true;
-  inp.wheelieChord = lsUp && rsUp && stickGate.ready && !recentDown && !inp.trick;
+  // Both sticks up is the wheelie. They do not have to leave center on the same frame.
+  // A hop is still right stick down, then up, and that up is not a wheelie.
+  inp.wheelieChord = lsUp && rsUp && !recentDown && !inp.trick;
   inp.kbWheelie = keyDown('flipBack') && !inp.trick;
   const held = name => name === 'LT' ? (inp.lt || 0) > 0.45 : name === 'RT' ? (inp.rt || 0) > 0.45 : name === 'LS' ? !!inp.lsHeld : !!(inp.pad && inp.pad[name]);
   inp.spawnClick = held(padBind('spawnClick'));
@@ -847,7 +848,6 @@ function onPress(code){
   if ((code==='Enter' || code==='A') && S.state==='riding' && !S.paused && S.atStart >= 0 && !(S.countdown > 0)){ beginRace(S.atStart); return; }
   if (hitBind('map', code) && S.state==='riding' && !S.lift && !bigMap.open){ openMap(); return; }
   if (code==='Back' && bigMap.open){ closeMap(); return; }
-  if (hitBind('drone', code) && S.state==='riding' && !menu.open && !shopOpen && !bigMap.open){ toggleDrone(); return; }
   if (hitBind('help', code) || (code==='Y' && S.paused)){ $('help').classList.toggle('hidden'); return; }
   if (code === kbBind('shop') && (S.state==='menu' || S.paused || S.state==='riding')){ openShop(); return; }
   if (code === padBind('shop') && (S.state==='menu' || S.paused)){ openShop(); return; }
@@ -867,7 +867,7 @@ function onPress(code){
   } else if (S.state==='menu' && (code==='DL'||code==='DR'||code==='BracketLeft'||code==='BracketRight')){
     spotI = nextOpen(spotI, code==='DL'||code==='BracketLeft' ? -1 : 1); $('overlayMsg').innerHTML = menuMsg(); }
 }
-const CAM_NAMES = ['Chase', 'Far chase', 'Low chase', 'Helmet cam', 'GoPro chest', 'Side tracking', 'Trackside drone'];
+const CAM_NAMES = ['Chase', 'Far chase', 'Low chase', 'Helmet cam', 'GoPro chest', 'Side tracking'];
 const CAM_HELMET = 3;
 // No saved choice means helmet. A stored 0 is an explicit chase pick and stays chase.
 function savedCam(){
@@ -882,20 +882,10 @@ function droneOpts(){
   const num = (k, d, lo, hi) => { const v = SETTINGS[k]; return typeof v === 'number' && v >= lo && v <= hi ? v : d; };
   return { speed: num('droneSpeed', 12, 6, 24), tilt: num('droneTilt', 12, 0, 35) * Math.PI/180, dist: num('droneDist', 8, 4, 18), height: num('droneHeight', 4, 2, 12), manual: SETTINGS.droneFly === 'manual' };
 }
-function toggleDrone(){
-  if (S.run || S.countdown > 0){ toast('Drone is off during a race'); return; }
-  if (S.lift || shopOpen || bigMap.open) return;
-  const D = FPV.state;
-  if (D.on){ D.on = false; FPV.group.visible = false; toast('Drone away'); return; }
-  D.on = true; D.manual = droneOpts().manual; D.yaw = S.yaw; D.pitch = 0; D.roll = 0; D.vx = D.vy = D.vz = 0;
-  const fx = -Math.sin(S.yaw), fz = -Math.cos(S.yaw);
-  D.x = S.x - fx * 3; D.z = S.z - fz * 3; D.y = Math.max(S.y + 3, groundH(D.x, D.z) + 2);
-  FPV.group.visible = true;
-  if (D.manual){ S.speed = 0; S.vx = S.vz = S.vy = 0; S.air = false; S.y = groundH(S.x, S.z); toast('FPV drone — manual. ' + keyLabel(kbBind('drone')) + ' or hold ' + padLabel(padBind('drone')) + ' to put it away'); }
-  else toast('FPV drone — following. ' + keyLabel(kbBind('drone')) + ' or hold ' + padLabel(padBind('drone')) + ' to put it away');
-}
+function toggleDrone(){ FPV.state.on = false; }
 function flyDrone(dt, inp){
   const D = FPV.state; if (!D.on){ FPV.group.visible = false; return; }
+  return;
   if (S.run || S.countdown > 0){ D.on = false; FPV.group.visible = false; toast('Drone is off during a race'); return; }
   const opt = droneOpts(); D.manual = opt.manual;
   // Left stick yaw is the stick only. Arrows also write into steer for the bike, and they are pitch/roll here.
@@ -974,20 +964,58 @@ function riderForSpawn(){
 }
 function saveSpawn(){ spawn = spawnState.point; LS.set(SPAWN_KEY, spawn); }
 function applySpawnResult(r){
-  if (r.event === 'set'){ saveSpawn(); flash('RESPAWN POINT', 1.1); toast('↩ Respawn point set. Pause to clear it, or press it again while standing on it.'); }
+  if (r.event === 'set'){ saveSpawn(); flash('SESSION MARKER', 1.1); toast('Session marker set. Crash and you come back here. Stand on it and press again to remove it.'); }
   else if (r.event === 'clear'){ saveSpawn(); flash('CLEARED', 0.8); toast('↩ Respawn point cleared. Bails use checkpoints again.'); }
   else if (r.event === 'reject') toast('↩ ' + (SPAWN_WHY[r.reason] || 'Cannot set that here'));
 }
 function trySetSpawn(){ const r = spawnHold(spawnState, true, riderForSpawn()); spawnState.latch = false; applySpawnResult(r); }
 function spawnFrame(inp){ const r = spawnHold(spawnState, !!inp.spawnClick && !!inp.spawnMod, riderForSpawn()); if (r.event && r.event !== 'held') applySpawnResult(r); }
 function clearSpawnPoint(){ applySpawnResult(clearSpawn(spawnState)); }
+const sessionMark = (() => {
+  const g = new THREE.Group(); g.name = 'sessionMarker'; g.visible = false;
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.4, 8), new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.4 }));
+  pole.position.y = 1.2;
+  const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.5), new THREE.MeshStandardMaterial({ color: 0xff7a12, side: THREE.DoubleSide, roughness: 0.5 }));
+  flag.position.set(0.48, 2.05, 0);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.95, 20), new THREE.MeshBasicMaterial({ color: 0xffe08a, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05;
+  g.add(pole, flag, ring); scene.add(g); return g;
+})();
+function updateSessionMark(){
+  const on = !!(spawn && !S.run && S.state === 'riding');
+  sessionMark.visible = on;
+  if (!on) return;
+  sessionMark.position.set(spawn.x, groundH(spawn.x, spawn.z), spawn.z);
+  sessionMark.rotation.y = spawn.yaw || 0;
+}
+function runUpPoint(x, z, yaw){
+  const fx = -Math.sin(yaw || 0), fz = -Math.cos(yaw || 0);
+  let gap = 1e9;
+  const consider = (jx, jz, hw) => {
+    const dx = jx - x, dz = jz - z;
+    const along = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+    if (along > 1 && along < gap && side < (hw || 4) + 4) gap = along;
+  };
+  for (const f of features){
+    if (!f || !LIP_KIND.has(f.kind)) continue;
+    consider(f.x, f.z, f.hw);
+  }
+  if (editorActive()) for (const f of editorFeatures()){
+    if (!f || !LIP_KIND.has(f.kind)) continue;
+    consider(f.x, f.z, f.hw);
+  }
+  const need = 32;
+  if (gap < need){ const back = need - gap; x -= fx * back; z -= fz * back; }
+  return { x, z, yaw: yaw || 0 };
+}
 function respawnSafe(){
   const prefer = savedCam(); if (prefer !== camMode){ camMode = prefer; camInit = false; }
   if (S.failedRun !== undefined && S.failedRun !== null){ const tr = trails[S.failedRun]; S.failedRun = null;   // failed run: back to just above that trail's START arch
     placeAt(tr.pts[0][0], tr.pts[0][1], tr.yaw[0]); S.crumbs = []; S.crumbT = 0; camInit = false; return 'start'; }
   if (spawn && !S.run){ const choice = respawnChoice(spawn, { x:S.x, z:S.z, yaw:S.yaw }, false);
-    updateChunks(choice.x, choice.z, 1e9, 160); placeAt(choice.x, choice.z, choice.yaw); S.crumbs = []; S.crumbT = 0; camInit = false;
-    flash('RESPAWN POINT', 1.2);
+    const up = runUpPoint(choice.x, choice.z, choice.yaw);
+    updateChunks(up.x, up.z, 1e9, 160); placeAt(up.x, up.z, up.yaw); S.crumbs = []; S.crumbT = 0; camInit = false;
+    flash('SESSION MARKER', 1.2);
     return 'spawn'; }
   // in the main lobby: back to the top of the warm-up line you were on, else the lobby spawn pad
   if (!S.run && inLobby(S.x, S.z, 2)){ const [lx] = LOBBY.local(S.x, S.z), ln = LOBBY.lines.find(l => Math.abs(lx - l.lx) < 4.5), p = ln ? ln.start : LOBBY.spawn;
@@ -1005,7 +1033,7 @@ function respawnSafe(){
   // back to where you were riding safely ~1.5 s ago (Mavrix-style), facing the way you were going
   const ok = (S.crumbs||[]).filter(c => inside(c.x, c.z));
   const c = ok.find(c => S.time - c.t >= 1.5) || ok[0];
-  if (c) placeAt(c.x, c.z, c.yaw);
+  if (c){ const up = runUpPoint(c.x, c.z, c.yaw); placeAt(up.x, up.z, up.yaw); }
   else if (!inside(S.x, S.z)){ const L = OOB - 120, x = Math.max(-L, Math.min(L, S.x)), z = Math.max(-L, Math.min(L, S.z)); placeAt(x, z, Math.atan2(x, z)); camInit = false; }   // face the middle of the map
   else placeAt(S.x, S.z, S.travel ?? S.yaw);
   S.crumbs = []; S.crumbT = 0;
@@ -1324,11 +1352,11 @@ function step(dt, inp){
       S.prevHf = hf; S.prevHr = hr;
       const sup = supportPitch(hf, hr), drop = Math.min(hf, hr) < ng - 0.4;
       if (inp.kbWheelie) S.wheelieArm = 1;
-      else if (inp.wheelieChord) S.wheelieArm = Math.min(1, (S.wheelieArm||0) + dt);
+      else if (inp.wheelieChord) S.wheelieArm = Math.min(1, (S.wheelieArm||0) + dt * 2.4);
       else if (!S.wheelie) S.wheelieArm = 0;
-      // Stick forward lifts the front. K still reports a positive lean and keeps the old balance.
+      // Stick forward lifts the front. K holds a wheelie lean even if invert is on.
       const rawLean = typeof inp.lyRaw === 'number' ? inp.lyRaw : (inp.lean || 0);
-      const balance = inp.kbWheelie ? (inp.lean || 0) : ((inp.wheelieChord || S.wheelie) ? -rawLean : (inp.lean || 0));
+      const balance = inp.kbWheelie ? Math.max(0.72, Math.abs(inp.lean || 0)) : ((inp.wheelieChord || S.wheelie) ? -rawLean : (inp.lean || 0));
       const w = wheelieStep({ active: !!S.wheelie, pitch: S.pitch || 0, lean: balance, brake: inp.brake, speed: S.speed, dt, rearOnGround: hr < ng + 0.8, fakie: !!S.fakie, arm: (S.wheelieArm||0) >= 0.1 });
       if (w.tip){ S.wheelie = false; crash('Looped out!'); return; }
       S.wheelie = w.active;
@@ -1476,15 +1504,7 @@ function frame(){
   if (S.state === 'riding' && !menu.open && !shopOpen && !bigMap.open) spawnFrame(inp);
   emoteFrame(dt, inp);
   for (const k in inp.pressed) onPress(k);
-  if (inp.droneHeld && S.state==='riding' && !menu.open && !shopOpen && !bigMap.open) backHold += dt;
-  else {
-    if (backWas && S.state==='riding' && !menu.open && !shopOpen && !bigMap.open){
-      if (backHold >= 0.45) toggleDrone();
-      else if (backHold > 0.05) openMap();
-    }
-    backHold = 0;
-  }
-  backWas = !!(inp.hold && inp.hold.Back);
+  backHold = 0; backWas = false;
   if (S.state==='riding' && !S.paused && S.lift){ liftRide(dt, inp); }
   else if (S.state==='riding' && !S.paused && FPV.state.on && FPV.state.manual){ flyDrone(dt, inp); }
   else if (S.state==='riding' && !S.paused && S.countdown > 0){ tickCountdown(dt); }
@@ -1519,12 +1539,14 @@ function frame(){
     if (tr_ >= 0.995 && !S.bottomed){ S.bottomed = true; sfxLand(18); } else if (tr_ < 0.8) S.bottomed = false; }
   }
   spawnDust(dt);
+  updateSessionMark();
   // The loaded bike faces the trail after a 180° turn, so its axle spin is opposite the procedural rig.
   const wheelSpin = (BR.model && BR.model.ready) ? 1 : -1;
   for (const w of wheels) w.rotation.x += wheelSpin * S.speed*dt/0.36;
   if (lowShadow){ lowShadow.position.set(S.x - SUN_DIR.x * 0.35, groundH(S.x, S.z) + 0.04, S.z - SUN_DIR.z * 0.35); lowShadow.visible = S.state === 'riding' && (window.__day ? window.__day.night < 0.7 : true); }
   // camera
-  const ch = S.travel ?? S.yaw; const fx = -Math.sin(ch), fz = -Math.cos(ch);
+  const fpSpin = (camMode === 3 || camMode === 4) && S.air ? (S.spin || 0) : 0;
+  const ch = (S.travel ?? S.yaw) + fpSpin; const fx = -Math.sin(ch), fz = -Math.cos(ch);
   const cm = camMode < 3 ? camMode : 0, back = [5.2,8,3.4][cm];
   const fpRide = camMode === 3 && !S.lift && S.state === 'riding' && !rag.on;
   // Speed used to widen the lens (up to +14°) and pull the chase cam back. That shifted every POV as you went faster.
@@ -1548,7 +1570,7 @@ function frame(){
     const rollT = THREE.MathUtils.clamp(-visLean * 0.16 + (S.sliding ? (S.slip || 0) * 0.03 : 0), -0.2, 0.2);
     [camRoll, camRollV] = camSpring(camRoll, camRollV, rollT, dt, 4.2);
     camChest = easeTo(camChest, (S.pitch || 0) * 0.28, dt, 0.2);
-    const fpYaw = S.yaw || 0;
+    const fpYaw = (S.yaw || 0) + (S.spin || 0);
     fpCam.yaw = Math.abs(wrapA(fpYaw - fpCam.yaw)) > 1 ? fpYaw : easeAng(fpCam.yaw, fpYaw, dt, 0.11);
     fpCam.pitch = easeTo(fpCam.pitch, (S.pitch || 0) * 0.34, dt, 0.16);
     [fpCam.roll, fpCam.rollV] = camSpring(fpCam.roll, fpCam.rollV, THREE.MathUtils.clamp(-visLean * 0.14, -0.16, 0.16), dt, 5.2);
@@ -1832,11 +1854,6 @@ const PAGES = {
     {label:'Sound volume', value:PCT(SETTINGS.volume), sub:'sound effects (0% = mute)', adj:d => { SETTINGS.volume = Math.max(0, Math.min(1, Math.round((SETTINGS.volume + d*0.1)*10)/10)); saveSettings(); setSfxVolume(SETTINGS.volume); }},
     {label:'Invert lean / flip (left stick ↕)', value:ON(SETTINGS.invertY), adj:() => { SETTINGS.invertY = !SETTINGS.invertY; saveSettings(); }, act:() => { SETTINGS.invertY = !SETTINGS.invertY; saveSettings(); }},
     {label:'Invert whip / tweak (right stick ↔)', value:ON(SETTINGS.invertX), adj:() => { SETTINGS.invertX = !SETTINGS.invertX; saveSettings(); }, act:() => { SETTINGS.invertX = !SETTINGS.invertX; saveSettings(); }},
-    {label:'Drone', value:SETTINGS.droneFly === 'manual' ? 'MANUAL FPV' : 'AUTO FOLLOW', sub:'Z to launch. Manual parks the bike. Follow films you while you ride.', adj:() => { SETTINGS.droneFly = SETTINGS.droneFly === 'manual' ? 'follow' : 'manual'; saveSettings(); }, act:() => { SETTINGS.droneFly = SETTINGS.droneFly === 'manual' ? 'follow' : 'manual'; saveSettings(); }},
-    {label:'Drone max speed', value:(SETTINGS.droneSpeed||12) + ' m/s', adj:d => { SETTINGS.droneSpeed = Math.max(6, Math.min(24, (SETTINGS.droneSpeed||12) + d*2)); saveSettings(); }},
-    {label:'Drone camera tilt', value:(SETTINGS.droneTilt||12) + '°', adj:d => { SETTINGS.droneTilt = Math.max(0, Math.min(35, (SETTINGS.droneTilt||12) + d*3)); saveSettings(); }},
-    {label:'Follow distance', value:(SETTINGS.droneDist||8) + ' m', adj:d => { SETTINGS.droneDist = Math.max(4, Math.min(18, (SETTINGS.droneDist||8) + d)); saveSettings(); }},
-    {label:'Follow height', value:(SETTINGS.droneHeight||4) + ' m', adj:d => { SETTINGS.droneHeight = Math.max(2, Math.min(12, (SETTINGS.droneHeight||4) + d)); saveSettings(); }},
     ...nameRows(),
     {label:'Rider look', value:legacyRider ? 'CLASSIC' : 'ATHLETIC', sub:'Athletic is the lean rider. Classic is the original. Reloads.', act:() => { LS.set('trailDescent.legacyRider', !legacyRider); toast(legacyRider ? 'Athletic rider — reloading…' : 'Classic rider — reloading…'); setTimeout(() => location.reload(), 500); }},
     {label:'Controls', sub:'Rebind every keyboard and controller action', act:() => go('controls')},
@@ -1884,7 +1901,6 @@ const PAGES = {
     {label:'Resume', act:() => togglePause()},
     {label:'Back to lobby', sub:'Ends a timed run or race · ' + keyLabel(kbBind('lobby')), act:() => backToLobby()},
     {label:'Map', sub: padLabel(padBind('map')) + ' / ' + keyLabel(kbBind('map')), act:() => { closeMenu(); openMap(); bigMap.wasPaused = false; }},
-    {label:'FPV drone', sub: keyLabel(kbBind('drone')) + ', or hold ' + padLabel(padBind('drone')) + '. Off during a race.', act:() => { closeMenu(); S.paused = false; toggleDrone(); }},
     {label:'Bike Shop', act:() => openShop()},
     {label:'Clear respawn point', sub: spawn ? 'Bails go back to the last checkpoint' : 'None set', act: () => { if (!spawn){ toast('↩ No respawn point set'); return; } clearSpawnPoint(); }},
     {label:'Multiplayer', value:NET && NET.st.status === 'in' ? 'ROOM ' + NET.st.code : undefined, act:() => go('multi')},
@@ -1967,11 +1983,10 @@ function renderHelp(){
     ['Camera / reset camera', p('camera') + ' / ' + p('camReset'), k('camera') + ' / ' + k('camReset')],
     ['Shift gear up / down. A short tap shifts. Holding the emote button opens emotes.', p('gearUp') + ' / ' + p('gearDown'), k('gearUp') + ' / ' + k('gearDown')],
     ['Pause', p('pause') + ' / Esc', k('pause') + ' / Esc'],
-    ['Full-screen map. A short press opens it. Hold the drone button for the FPV drone.', p('map') + ' (tap)', k('map')],
-    ['FPV drone. Off during a race. Free ride can use it.', 'Hold ' + p('drone'), k('drone')],
+    ['Full-screen map.', p('map'), k('map')],
     ['Bike shop. The controller button opens it from the title or pause menu.', p('shop'), k('shop')],
-    ['Respawn point at your position and facing. Stopped or slow, on the ground, not on a lift or inside a rock or tree. Press again while standing on it to clear it, or use the pause menu. Using it during a timed run makes that run unranked. Saved on this device only.', p('spawnClick') + ' + ' + p('spawnMod'), k('spawn')],
-    ['Wheelie. Both sticks up together from center, then balance with the left stick. Ground only.', 'Both sticks ↑', k('flipBack') + ' while rolling'],
+    ['Session marker. One at a time. Stop or roll slowly, on the ground, not on a lift or inside a rock or tree. A tall flag shows where it is. After a crash you respawn there. Press again while standing on it to remove it. Off during a race. Pause menu can clear it too.', p('spawnClick') + ' + ' + p('spawnMod'), k('spawn')],
+    ['Wheelie. Both sticks up, then balance with the left stick. Hold K on the keyboard. Ground only. Brake cancels.', 'Both sticks ↑', k('flipBack') + ' while rolling'],
     ['Emotes, only in a room, stopped or on a lift. Hold to open the wheel.', 'Hold ' + p('emote'), 'Hold ' + k('emote')],
     ['Back to the Main Lobby (also in the pause menu)', 'Pause → Back to lobby', k('lobby')],
     ['Teleport to prev / next spot', p('spotPrev') + ' / ' + p('spotNext'), k('spotPrev') + ' / ' + k('spotNext')],

@@ -25,12 +25,13 @@ A desktop install does not see the browser's saves. In the browser game, open Se
 | Counter-pump (stretch up, stay low over rollers) | Right stick ↑ | Right stick ↑ | Shift |
 | Tweak / whip in the air (analog), scrub at takeoff | Right stick ← → | Right stick ← → | Q / E |
 | Tricks: No Hander / No Footer / Superman / Can-Can | LB + right stick ↑ / ↓ / ← / → | L1 + right stick | C + I / K / J / L |
+| Session marker (one at a time). Stop or roll slowly, place it, and a crash puts you back there. Press again while standing on it to remove it. Off during a race. | L3 + LT | L3 + LT | N |
 | Respawn | B | Circle | R |
 | Switch camera | Y | Triangle | V |
 | Reset camera | X | Square | X |
 | Pause | Menu | Options | P / Esc |
 | Help panel | View | Share | H |
-| Wheelie (both sticks down together, then balance with the left stick; brake cancels) | Both sticks ↓, then left stick | Both sticks ↓, then left stick | K while rolling. Space does not hop while K is held |
+| Wheelie (both sticks up, then balance with the left stick; brake cancels) | Both sticks ↑, then left stick | Both sticks ↑, then left stick | K while rolling. Space does not hop while K is held |
 | Fakie (land a level 180, roll backward) | Left stick ← → in the air | Left stick ← → | A / D in the air |
 | Teleport to previous / next spot | D-pad ← / → | D-pad ← / → | [ / ] (or , / .), 1–9 and 0 jump straight to spots 1–10 |
 | Start / restart (menus) | A | Cross | Enter / Space |
