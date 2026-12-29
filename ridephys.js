@@ -131,10 +131,10 @@ export function wheelieStep(o) {
   // arm defaults on so the balance checks below still run. The game passes arm:false
   // until both sticks have been held up together, or the keyboard key has asked for a wheelie.
   const armed = o.arm !== false;
-  const want = armed && !o.fakie && lean > 0.45 && brake < 0.35 && speed > 3.5 && o.rearOnGround;
+  const want = armed && !o.fakie && lean > 0.28 && brake < 0.35 && speed > 2.4 && o.rearOnGround;
   if (!o.active && !want) return { active: false, pitch: o.pitch || 0, tip: false };
-  if (!o.rearOnGround || speed < 2.2 || o.fakie) return { active: false, pitch: (o.pitch || 0) * 0.85, tip: false };
-  if (brake >= 0.35 || lean < 0.15) {
+  if (!o.rearOnGround || speed < 1.6 || o.fakie) return { active: false, pitch: (o.pitch || 0) * 0.85, tip: false };
+  if (brake >= 0.35 || lean < 0.08) {
     let p = (o.pitch || 0) + (0 - (o.pitch || 0)) * Math.min(1, dt * 8);
     if (p < 0.08) return { active: false, pitch: p, tip: false };
     return { active: true, pitch: p, tip: false };

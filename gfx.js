@@ -30,11 +30,11 @@ const PRESETS = {
   // pr = render-scale ceiling (x CSS px); gov = governor start step (GOV below). AO passes re-render the whole scene, so they are
   // off by default; the shadow frustum hugs the rider.
   medium: {pr:1.0,  gov:3, shadow:2048, shadowR:40, ao:null, bloom:0.06, smaa:true, dof:false, mblur:false, flare:false, grassR:38, grassCell:0.9,  dust:500,  envI:0.4,  farStep:60, csm:false, godrays:false},
-  high:   {pr:1.25, gov:2, shadow:2048, shadowR:40, ao:null, bloom:0.08, smaa:true, dof:true,  mblur:false, flare:true,  grassR:45, grassCell:0.75, dust:900,  envI:0.45, farStep:50, csm:false, godrays:true},
-  max:    {pr:1.5,  gov:1, shadow:2048, shadowR:40, ao:null, bloom:0.09, smaa:true, dof:true,  mblur:true,  flare:true,  grassR:52, grassCell:0.65, dust:1400, envI:0.5,  farStep:40, csm:false, godrays:true},
+  high:   {pr:1.25, gov:2, shadow:2048, shadowR:40, ao:'ssao', bloom:0.08, smaa:true, dof:true,  mblur:false, flare:true,  grassR:45, grassCell:0.75, dust:900,  envI:0.45, farStep:50, csm:false, godrays:true},
+  max:    {pr:1.5,  gov:1, shadow:2048, shadowR:40, ao:'gtao', bloom:0.09, smaa:true, dof:true,  mblur:true,  flare:true,  grassR:52, grassCell:0.65, dust:1400, envI:0.5,  farStep:40, csm:false, godrays:true},
 };
 // CC0 textures and HDRIs from Poly Haven (polyhaven.com), credited in the Credits menu
-export const GFX_CREDITS = ['Poly Haven (CC0): textures sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; HDRIs pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage)'];
+export const GFX_CREDITS = ['Poly Haven (CC0): textures sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; HDRIs kloofendal_48d_partly_cloudy_puresky (daytime clouds), pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage)'];
 
 // aerial perspective + distance haze: replaces three's linear fog chunk (compile-time constants, so every material gets it)
 function patchFog(desert){
@@ -77,7 +77,7 @@ export function initGfx(o){
   if (o.skyDome) o.skyDome.visible = false; scene.background = null;
   const pm = new THREE.PMREMGenerator(renderer);
   scene.environment = pm.fromScene((() => { const s = new THREE.Scene(); const k = new Sky(); k.scale.setScalar(1000); Object.assign(k.material.uniforms.sunPosition, {value:o.SUN_DIR.clone()}); ['turbidity','rayleigh','mieCoefficient','mieDirectionalG'].forEach(n => k.material.uniforms[n].value = su[n].value); s.add(k); return s; })(), 0.04).texture;
-  new RGBELoader().load(RAMP ? 'tex/quarry_01_puresky.hdr' : 'tex/pizzo_pernice_puresky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; const e = pm.fromEquirectangular(t).texture; scene.environment = e; t.dispose(); }, undefined, () => {});
+  new RGBELoader().load('tex/kloofendal_48d_partly_cloudy_puresky.hdr', t => { t.mapping = THREE.EquirectangularReflectionMapping; const e = pm.fromEquirectangular(t).texture; scene.environment = e; t.dispose(); }, undefined, () => {});
   // fog colour = the sky's horizon colour; denser near the ground than the old linear fog
   scene.fog.color.set(RAMP ? 0xe7b48a : 0xf0b48c);
   // ---- lights: stronger sun with high-res soft shadows following the rider, hemisphere as fill only
@@ -139,7 +139,7 @@ export function initGfx(o){
         const mat3 O = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602)); c *= uExp/0.6; return clamp(O*rrt(I*c), 0.0, 1.0); }
       vec3 srgb(vec3 c){ return mix(pow(c, vec3(1.0/2.4))*1.055 - 0.055, c*12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
       void main(){ vec2 d = vUv - 0.5; vec3 c = texture2D(tDiffuse, vUv).rgb;
-        if (uBlur > 0.001){ vec3 a = c; for (int i = 1; i < 5; i++){ float k = float(i)/5.0; a += texture2D(tDiffuse, vUv - d*uBlur*k*smoothstep(0.08, 0.5, length(d))).rgb; } c = a/5.0; }
+        if (uBlur > 0.001){ float mask = smoothstep(0.18, 0.56, length(d)); if (mask > 0.001){ vec3 a = c; for (int i = 1; i <= 7; i++){ float k = float(i)/7.0; a += texture2D(tDiffuse, vUv - d*uBlur*k*mask).rgb; } c = a/8.0; } }
         if (uAmt > 0.002){ float j = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 dl = (vUv - uSun)/24.0*0.9; vec2 uv = vUv - dl*j; float acc = 0.0, dec = 1.0;
           for (int i = 0; i < 24; i++){ uv -= dl; vec3 s = texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb; acc += smoothstep(0.85, 2.2, dot(s, vec3(0.3, 0.59, 0.11)))*dec; dec *= 0.93; }
@@ -171,8 +171,14 @@ export function initGfx(o){
       dust.geometry.attributes.position.needsUpdate = true; }
     if (o.flare){ o.flare.position.copy(camera.position).addScaledVector(o.SUN_DIR, 3000); }
     sky.position.copy(camera.position);
+    const day = window.__day;
+    sky.visible = !(day && day.night < 0.4 && day.sunset < 0.45 && window.__hdrSky);
     if (bokeh){ const cm = o.getCam(), cine = feat.dof && cm >= 5 && S.state === 'riding' && !S.lift; bokeh.enabled = cine; if (cine){ v.set(S.x, S.y + 0.9, S.z); bokeh.uniforms.focus.value = camera.position.distanceTo(v); } }
-    fin.uniforms.uBlur.value = (P.mblur && g.mb && feat.mb) ? Math.max(0, Math.min(0.02, ((S.speed || 0)*3.6 - 40)/1800)) : 0;
+    const mbMode = (window.__settings && window.__settings.mblur) || (P.mblur ? 'medium' : 'off');
+    const mbScale = ({ off: 0, low: 0.015, medium: 0.032, strong: 0.056 })[mbMode] || 0;
+    const spdKmh = (S.speed || 0) * 3.6;
+    const spdAmt = Math.max(0, Math.min(1, (spdKmh - 18) / 48));
+    fin.uniforms.uBlur.value = (mbScale > 0 && feat.mb && S.state === 'riding' && !S.paused) ? mbScale * spdAmt : 0;
     fin.uniforms.uExp.value = renderer.toneMappingExposure;
     SC.update(dt, proxy); if (!(P.godrays && g.gr && feat.gr)) fin.uniforms.uAmt.value = 0;
     if (feat.shadows && fno % g.shEvery === 0) sun.shadow.needsUpdate = true;

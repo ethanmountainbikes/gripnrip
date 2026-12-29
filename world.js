@@ -3,8 +3,9 @@
 export const WORLD = (() => { try { return JSON.parse(globalThis.localStorage?.getItem('trailDescent.world') || '"mountain"'); } catch(e){ return 'mountain'; } })();
 const RAMP = WORLD === 'rampage';
 export const W = 3.6;                 // trail half width (same as the original downhill trail)
-export const HALF = RAMP ? 760 : 1380;             // world is 2.76 km x 2.76 km (7.6 km², ~32% more than the original 2.4 km)
+export const HALF = RAMP ? 760 : 1780;             // mountain is 3.56 km square: the old 2.76 km park plus a biome band
 const CORE = RAMP ? 640 : 1200;                    // original map half-size: trail/lift layout stays inside it so nothing moves
+const OLD_HALF = RAMP ? 760 : 1380;                // previous rideable edge; the new band sits outside this
 const BLEND = W + 7;                  // trail bench blends back into the hillside over this distance
 const PADS = [];                       // level pads under the shop and lift stations; filled once those spots exist
 let editorOn = false;                  // level-editor pad. Off during normal play, so the mountain is unchanged.
@@ -48,6 +49,20 @@ function rampageH(x, z){
     const mesa = Math.min(1, Math.max(0, r*2 + 0.7)) * (140 + 60*noise(x/900, z/900)); h += m*Math.round(mesa/22)*22 + e*0.05; }
   return h;
 }
+// Biomes live on the expanded mountain. The original park stays alpine.
+export function biomeAt(x, z){
+  if (RAMP) return 'rampage';
+  const edge = Math.max(Math.abs(x), Math.abs(z));
+  if (edge < OLD_HALF - 40) return 'alpine';
+  if (x < -OLD_HALF + 80 && z > 420) return 'meadow';
+  if (x < -420 && z < -OLD_HALF + 160) return 'pine';
+  if (x > OLD_HALF - 80 && z > 280) return 'desert';
+  if (z > OLD_HALF - 40 && x < 200) return 'meadow';
+  if (z < -OLD_HALF + 40) return 'pine';
+  if (x > OLD_HALF - 40) return 'desert';
+  return 'alpine';
+}
+export const LAKE = { x: -1640, z: 1288, r: 36, h: 22 };
 function rawH(x, z){
   if (RAMP) return rampageH(x, z);
   let h = 40*(noise(x/420+3.1, z/420-7.7) + 0.5*noise(x/210+5.2, z/210+1.3) + 0.12*noise(x/105+9.1, z/105+3.7));   // smooth hills: no small-scale octaves
@@ -55,8 +70,19 @@ function rawH(x, z){
   h += PEAK.h*Math.exp(-dp) * (1 + 0.05*noise(x/220+11, z/220));
   for (const k of HILLS) h += k.h*Math.exp(-((x-k.x)**2 + (z-k.z)**2)/(2*k.s*k.s));
   const e = Math.max(Math.abs(x), Math.abs(z)) - (HALF-90);      // beyond the map edge: irregular distant mountain ranges (no uniform wall/ring)
-  { const eb = Math.max(Math.abs(x), Math.abs(z)) - (CORE-90);   // new outer band: extra rolling forested hills
+  { const eb = Math.max(Math.abs(x), Math.abs(z)) - (CORE-90);   // outer band: rolling hills, then the biome band past the old edge
     if (eb > 0) h += smooth(0, 120, eb)*(25 + 35*noise(x/160+13, z/160-6)); }
+  const bio = biomeAt(x, z);
+  if (bio === 'meadow'){
+    h = h * 0.42 + 28 + 8 * noise(x/180 + 2.2, z/180 - 1.4);   // open, gentle grass
+    const ld = Math.hypot(x - LAKE.x, z - LAKE.z);
+    if (ld < LAKE.r + 22){ const w = 1 - smooth(LAKE.r - 4, LAKE.r + 22, ld); h = h * (1 - w) + (LAKE.h - 1.6) * w; }
+  } else if (bio === 'pine'){
+    h += 18 * noise(x/90 + 4.1, z/90 - 2.6) + 10 * noise(x/40, z/40);   // tighter forested hills
+  } else if (bio === 'desert'){
+    const ridge = Math.pow(ridged(x/70 + 1.7, z/210), 2.4), wall = Math.pow(ridged(x/28 - 3.2, z/80), 3);
+    h = h * 0.55 + 36 + 42 * ridge + 16 * wall + 6 * noise(x/50, z/50);   // Moab-style fins and canyon walls
+  }
   if (e > 0){ const m = smooth(0, 600, e), r = noise(x/700+21, z/700-4), r2 = noise(x/260-3, z/260+8);
     h += e*0.12 + m*(120 + 420*Math.max(0, r + 0.35) + 90*r2); }
   return h;
@@ -112,6 +138,13 @@ const TRAIL_DEFS = RAMP ? RAMP_DEFS : [
   {name:'Boreal Enduro',      color:'#5d4037', start:[-450,-1180], goal:BASES.D, grade:0.13, kind:'enduro', type:'Enduro', diff:'black', outer:true, base:'D'},
   {name:'Ridgeback Flow',     color:'#00acc1', start:[930,-1120],  goal:BASES.H, grade:0.12, kind:'flow', type:'Flow', diff:'blue', outer:true, base:'H'},
   {name:'Eastern Traverse',   color:'#7cb342', start:[960,-830],  via:[[1150,-700]], goal:BASES.E, grade:0.07, kind:'xc', type:'Cross-country', diff:'green', outer:true, base:'E', tight:true},
+  // biome band: one trail in each new region, finishing toward the nearest existing lift bottom
+  {name:'Meadow Loop',        color:'#8bc34a', kind:'flowg', type:'Flow', diff:'green', outer:true, biome:true, grade:0.06,
+   line:[[-1360,1420],[-1400,1340],[-1460,1260],[-1500,1180],[-1540,1100],[-1580,1020]]},
+  {name:'Pine Needle',        color:'#1b5e20', kind:'xc', type:'Cross-country', diff:'green', outer:true, biome:true, grade:0.09,
+   line:[[-1180,-1580],[-1240,-1540],[-1320,-1480],[-1400,-1420],[-1460,-1340],[-1500,-1260]]},
+  {name:'Canyon Run',         color:'#d84315', kind:'canyon', type:'Canyon trail', diff:'blue', outer:true, biome:true, grade:0.12,
+   line:[[1360,1500],[1400,1420],[1440,1320],[1480,1220],[1520,1120],[1540,1020]]},
 ];
 function walk(def){
   let [x,z] = def.start, yaw = def.startYaw ?? Math.atan2(-(def.goal[0]-x), -(def.goal[1]-z));
@@ -124,7 +157,7 @@ function walk(def){
     const gyaw = Math.atan2(-gx,-gz); let best = null;
     for (const dy of [-0.22,-0.11,0,0.11,0.22]){
       const ny = yaw+dy, nx = x - Math.sin(ny)*STEP, nz = z - Math.cos(ny)*STEP;
-      const lim = def.outer ? HALF-150 : CORE-130; if (Math.abs(nx) > lim || Math.abs(nz) > lim) continue;
+      const lim = def.biome ? HALF-150 : def.outer ? OLD_HALF-150 : CORE-130; if (Math.abs(nx) > lim || Math.abs(nz) > lim) continue;
       const sl = (base(x,z) - base(nx,nz))/STEP;      // >0 downhill
       const ga = Math.atan2(Math.sin(ny-gyaw), Math.cos(ny-gyaw));
       const gw = def.tight ? 6 : gd < 120 ? 5 : 1.5;   // tight: follow the via points closely (lift-base routing)
@@ -173,14 +206,15 @@ export const trails = TRAIL_DEFS.map((def, id) => {
 export const features = [];
 const KL = 5.5, KH = 1.5, KW = 2.3;   // original wooden kicker
 import { JUMP_SPEEDS, MEGA_LIP, MEGA_FIX } from './jumpspeeds.js';
+const lipExp = (H, L, base = 1.6) => Math.min(2.15, Math.max(base, 0.66 * L / Math.max(H, 0.35)));
 const PROF = {
-  kicker: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.pow(t/L,1.7) : 0, wood:true}),
-  table:  (H,L1,deck,L3) => ({L:L1+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+deck ? H-0.15 : t<=L1+deck+L3 ? (H-0.15)*0.5*(1+Math.cos(Math.PI*(t-L1-deck)/L3)) : 0}),
-  double: (H,L1,gap,L3) => { const back = 1.6; return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? (H-0.2)*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? (H-0.2)*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
+  kicker: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.pow(t/L,lipExp(H,L,1.7)) : 0, wood:true}),
+  table:  (H,L1,deck,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+deck ? H-0.15 : t<=L1+deck+L3 ? (H-0.15)*0.5*(1+Math.cos(Math.PI*(t-L1-deck)/L3)) : 0}; },
+  double: (H,L1,gap,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? (H-0.2)*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? (H-0.2)*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
   // gap jump: takeoff and landing are both built up, so coming up short drops you into the real hole between them
-  gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25; return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
-  stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6; return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
-  stepdown: (H,L1,gap,H2,L3) => ({L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}),
+  gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
+  stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
+  stepdown: (H,L1,gap,H2,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}; },
   berm:   (H,L,side,hw) => ({L, p: (t,us) => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)*smooth(1.0, hw, side*us) : 0}),
   roller: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)**2 : 0}),
   rocks:  (H,L,n) => ({L, rock:true, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*n*t/L)**2 * (0.7+0.3*Math.sin(t*2.3)) : 0}),
@@ -219,7 +253,7 @@ for (const tr of trails){
   const n = tr.pts.length;
   // features match the trail type (spacing = run-out after each feature)
   if (tr.kind === 'mega' || tr.pro) continue;
-  const spacing = {rampage:46, dh:38, enduro:36, flow:28, flowg:32, xc:40, tech:22, freeride:42, drops:42, pump:1, jumps:16}[tr.kind];
+  const spacing = {rampage:46, dh:38, enduro:36, flow:28, flowg:32, xc:40, tech:22, freeride:42, drops:42, pump:1, jumps:16, canyon:26}[tr.kind];
   let i = tr.kind === 'tech' ? 4 : 40, k = 0;
   const sp = (JUMP_SPEEDS[tr.name] || []).filter(Boolean).sort((a,b)=>a-b), vRef = sp.length ? sp[sp.length>>1] : 30;   // the trail's typical speed = current jump size
   while (i < n-(tr.kind==='tech' ? 6 : tr.kind==='rampage' ? 45 : 30)){
@@ -261,6 +295,7 @@ for (const tr of trails){
               (() => { const g = A('gap', 2.8, PROF.gap(2.4, 6, 12, 8)); CANYONS.push({x:g.x, z:g.z, dx:g.dx, dz:g.dz, t0:6, t1:18, w:g.hw+3, D:9}); g.canyon = true; return g; })();
           if (kk === 'goblin') f.goblin = true; if (kk === 'stratos') f.stratos = true; break; }
         case 'jumps':    f = [() => bigTable(), () => A('double', 2.4, PROF.double(1.5, 4.5, 2.2, 5)), () => hip(1.4), () => A('stepup', 2.4, PROF.stepup(1.2, 4.5, 1.8, 1.6, 3, 5)), () => A('gap', 2.4, PROF.gap(1.5, 4.5, 2.5, 6)), () => A('table', 2.4, PROF.table(1.4, 4.5, 3.5, 4.5))][k%6](); break;
+        case 'canyon':   f = [() => A('table', 2.5, PROF.table(1.1, 4.2, 3.4, 5.2)), () => hip(1.2), () => A('gap', 2.5, PROF.gap(1.3, 4.4, 3.2, 6.4)), () => A('roller', 2.6, PROF.roller(0.4, 10)), () => A('stepdown', 2.4, PROF.stepdown(1.2, 4.2, 2.2, 0.9, 6))][k%5](); break;
       }
       // Tech lines: one extra sample (~2 m) so consecutive rock gardens do not stack.
       k++; i += (tr.kind === 'tech' ? 1 : Math.round(spacing/2)) + Math.round((f.L0 || f.L)/2); continue;
@@ -306,7 +341,7 @@ for (const tr of trails){ if (!tr.pro) continue; const wi = tr._wi || TRAIL_DEFS
       f = addFeature('roller', x, z, yaw, hw, {L, p: (t, us) => t < 0 || t > L ? 0 : c*Math.max(0, hw + side*us)*Math.min(1, t/6, (L - t)/6)}, tr.id); f.camber = true; }
     f.k = pf.at; f.pro = pf.kind; } }
 // berms on the outside of corners
-for (const tr of trails){ if (!['flow','flowg','dh','enduro','jumps','pump','xc'].includes(tr.kind)) continue;
+for (const tr of trails){ if (!['flow','flowg','dh','enduro','jumps','pump','xc','canyon'].includes(tr.kind)) continue;
   const n = tr.pts.length; let i = 30;
   while (i < n-20){ const dy = Math.atan2(Math.sin(tr.yaw[i+8]-tr.yaw[i]), Math.cos(tr.yaw[i+8]-tr.yaw[i]));
     if (Math.abs(dy) > 0.35){ const side = dy > 0 ? -1 : 1, [x,z] = tr.pts[i];
@@ -546,7 +581,7 @@ export function layoutTag(trailId){
 function approachMs(f){
   const tr = trails[f.trail];
   const km = tr && (JUMP_SPEEDS[tr.name] || [])[f.k];
-  if (km) return Math.max(6, Math.min(16, km/3.6));
+  if (km) return Math.max(6, Math.min(18, km/3.6));
   if (f.mega) return 16;
   return {green:8, blue:11, black:13, dblack:15, pro3:15}[tr && tr.diff] || (f.park ? 11 : 10);
 }
@@ -583,7 +618,7 @@ export function shapeLanding(f, opt = {}){
   for (let t = 0; t <= oldL; t += 0.25) designedMax = Math.max(designedMax, old(Math.min(t, oldL), 0));
   const face = faceGradeOf(old, lipT);
   const v = opt.speed || approachMs(f);
-  const fast = Math.min(20, Math.max(v * 1.25, v + 2.5));
+  const fast = Math.min(22, Math.max(v * 1.28, v + 2.8));
   const small = lipH < 0.62;
   const vyCap = small ? Math.sqrt(2 * G_AIR_LAND * Math.max(0.12, lipH * 1.35)) : 80;
   const vy = Math.min(vyCap, Math.max(0, face * fast * (small ? 0.5 : 0.9))) + (opt.pop ?? POP_DJ);
@@ -622,7 +657,9 @@ export function shapeLanding(f, opt = {}){
     knuckle = landPeak > 0.15 ? landPeakT : oldL;
     knuckleH = Math.min(designedMax, landPeak > 0.15 ? landPeak : lipH * 0.85);
   }
-  if (!flat) return f;
+  // A steep but short landing still overshoots at riding speed. Keep going when the tail ends before the fast touchdown.
+  const shortTail = oldL < td + 1.5;
+  if (!flat && !shortTail) return f;
   let room = opt.room != null ? opt.room : 1e9;
   if (opt.room == null){
     for (const o of features){
@@ -860,7 +897,11 @@ function terrainRaw(x, z){
 }
 // terrain without features: hillside with benched trails cut in, plus a flat pad under each building
 export function terrainH(x, z){
-  if (editorOn && editorPad(x, z)) return EDITOR_BASE + sculptAt(x, z);
+  if (editorOn){
+    const d = Math.hypot(x - EDITOR_ORIGIN.x, z - EDITOR_ORIGIN.z);
+    if (d < EDITOR_R) return EDITOR_BASE + sculptAt(x, z);
+    if (d < EDITOR_CLEAR) return EDITOR_BASE;
+  }
   const raw = terrainRaw(x, z);
   if (!PADS.length) return raw.h;
   let acc = 0, wsum = 0, solid = 0;
@@ -882,9 +923,10 @@ function featHq(x, z, withRocks){
   const fs = featGrid.get(key(Math.floor(x/CELL), Math.floor(z/CELL))) || []; let h = 0;
   for (const f of fs){ if (x<f.minx||x>f.maxx||z<f.minz||z>f.maxz) continue;
     const rx = x-f.x, rz = z-f.z, t = rx*f.dx + rz*f.dz, us = rx*f.dz - rz*f.dx, u = Math.abs(us);
-    if (t < 0 || t > f.L || u > f.hw + (f.wood ? 0 : 1.2)) continue;
+    const edge = f.wood ? 0 : (LAND_KIND.has(f.kind) ? 0.55 : 1.2);
+    if (t < 0 || t > f.L || u > f.hw + edge) continue;
     if (f.boulders){ if (!withRocks) continue; for (const b of f.boulders){ if (b.big) continue; const v = rockTop(b, x, z); if (v > h) h = v; } continue; }
-    let v = f.p(t, us); if (!f.wood && u > f.hw) v *= 0.5*(1+Math.cos(Math.PI*(u-f.hw)/1.2));   // dirt jumps have rounded sides
+    let v = f.p(t, us); if (edge > 0 && u > f.hw) v *= 0.5*(1+Math.cos(Math.PI*(u-f.hw)/edge));   // crisp edges on jumps, softer on berms/rollers
     if (v > h) h = v; }
   if (editorOn) h = Math.max(h, editorHeight(x, z));
   return h;
@@ -917,6 +959,7 @@ function treeBlocked(x, z){
   if (Math.hypot(x - SHOP.x, z - SHOP.z) < 26 || Math.hypot(x + 150, z - 380) < 18) return true;
   if (inLobby(x, z, 14)) return true;
   if (inPark(x, z) || Math.hypot(x - PARK.x, z - PARK.z) < PARK.r + 18) return true;
+  if (!RAMP && Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r + 8) return true;
   for (const s of spots) if (Math.hypot(x - s.x, z - s.z) < 14) return true;
   return false;
 }
@@ -925,13 +968,23 @@ export function treesInCell(ci, cj){
   const r = mulberry(ci*7919 + cj*104729 + 17);
   const x0 = ci*TCELL, z0 = cj*TCELL;
   if (!RAMP){
-    for (let n=0;n<130;n++){
-      const x = (ci + r())*TCELL, z = (cj + r())*TCELL, hgt = 8 + r()*14, rot = r()*6, hue = r();
-      const forest = noise(x/220+40, z/220-12) + 0.45 + (Math.max(Math.abs(x), Math.abs(z)) > CORE-90 ? 0.25 : 0);
-      if (r() > forest*1.35) continue;
+    const bio0 = biomeAt(ci*TCELL + 50, cj*TCELL + 50);
+    const tries = bio0 === 'pine' ? 170 : bio0 === 'meadow' ? 36 : bio0 === 'desert' ? 28 : 130;
+    for (let n=0;n<tries;n++){
+      const x = (ci + r())*TCELL, z = (cj + r())*TCELL, rot = r()*6, hue = r();
+      const bio = biomeAt(x, z);
+      let hgt = 8 + r()*14, kind = 'fir';
+      if (bio === 'meadow'){ if (r() > 0.28) continue; hgt = 5 + r()*5; kind = 'broad'; }
+      else if (bio === 'pine'){ if (r() > 0.92) continue; hgt = 11 + r()*12; kind = 'pine'; }
+      else if (bio === 'desert'){ if (r() > 0.22) continue; hgt = 1.6 + r()*1.8; kind = 'scrub'; }
+      else {
+        const forest = noise(x/220+40, z/220-12) + 0.45 + (Math.max(Math.abs(x), Math.abs(z)) > CORE-90 ? 0.25 : 0);
+        if (r() > forest*1.35) continue;
+        kind = ((hue * 5.1 + rot) % 1) > 0.78 ? 'broad' : 'fir';
+      }
       const b = base(x,z); if (b > PEAK.h*0.75 + 40) continue;
       if (treeBlocked(x, z)) continue;
-      a.push({x, z, y:terrainH(x,z)-0.2, h:hgt, rot, hue, near: r() < 0.55});
+      a.push({x, z, y:terrainH(x,z)-0.2, h:hgt, rot, hue, near: r() < 0.55, kind, biome: bio});
     }
   }
   // A corridor of trunks just outside the riding line, in both worlds. Desert lines are shorter scrub-trees.
@@ -946,8 +999,9 @@ export function treesInCell(ci, cj){
         if (tx < x0 || tx >= x0 + TCELL || tz < z0 || tz >= z0 + TCELL) continue;
         if (treeBlocked(tx, tz)) continue;
         if (a.some(t => (t.x-tx)**2 + (t.z-tz)**2 < 20)) continue;
-        const hgt = RAMP ? 4.5 + (i%5) : 10 + (i%8);
-        a.push({x:tx, z:tz, y:terrainH(tx,tz)-0.2, h:hgt, rot:(i%6)*0.4, hue:(i%7)/7, near:true});
+        const bio = biomeAt(tx, tz);
+        const hgt = RAMP || bio === 'desert' ? 2.2 + (i%4)*0.4 : bio === 'meadow' ? 5.5 + (i%4) : bio === 'pine' ? 13 + (i%7) : 10 + (i%8);
+        a.push({x:tx, z:tz, y:terrainH(tx,tz)-0.2, h:hgt, rot:(i%6)*0.4, hue:(i%7)/7, near:true, kind: bio === 'desert' ? 'scrub' : bio === 'meadow' ? 'broad' : bio === 'pine' ? 'pine' : 'fir', biome: bio});
       }
     }
   }
@@ -972,7 +1026,10 @@ export const spots = [
   ...trails.map(tr => ({name: tr.id===0 ? 'Summit · Summit DH' : tr.name, trail:tr.id, ...tStart(tr)})),
   ...(RAMP ? [{name:'Valley Overlook (free roam)', x:-55, z:420, yaw:Math.PI}, {name:'Summit Ridge', x:20, z:-470, yaw:0}] :
   [{name:'Dirt Jump Park', x:PARK.x - PARK.dir[0]*95, z:PARK.z - PARK.dir[1]*95 - 10*PARK.dir[0], yaw:parkYaw},
-  {name:'Valley Base Plaza (free roam)', x:-150, z:380, yaw:Math.PI}]),
+  {name:'Valley Base Plaza (free roam)', x:-150, z:380, yaw:Math.PI},
+  {name:'Grassy Meadow', x:-1360, z:1420, yaw:Math.PI},
+  {name:'Pine Tree Forest', x:-1180, z:-1580, yaw:0},
+  {name:'Red-Rock Canyon', x:1360, z:1500, yaw:Math.PI}]),
 ];
 
 // ---------- chairlifts: each serves a cluster of trail starts ----------
@@ -980,7 +1037,7 @@ export const featClear = (x, z) => { let m = 1e9; for (const f of features){ if 
     const rx = x-f.x, rz = z-f.z, t = Math.max(0, Math.min(f.L, rx*f.dx + rz*f.dz)), u = Math.max(0, Math.abs(rx*f.dz - rz*f.dx) - f.hw); m = Math.min(m, Math.hypot(rx*f.dx + rz*f.dz - t, u)); } return m; };
 const SHOP_XZ = RAMP ? [150, 330] : [-185, 400], LIFT_CLEAR = 15;
 const flatEnough = (x, z) => { const h0 = terrainH(x,z); let mx = 0; for (const [a,b] of [[-6,-6],[6,-6],[-6,6],[6,6],[0,7],[7,0],[0,-7],[-7,0]]) mx = Math.max(mx, Math.abs(terrainH(x+a,z+b)-h0)); return mx; };
-const stationOK = (x, z) => trailDist(x,z) >= LIFT_CLEAR + 5 && featClear(x,z) >= LIFT_CLEAR + 5 && !inPark(x,z) && Math.hypot(x-PARK.x, z-PARK.z) > PARK.r + 20 && Math.hypot(x-SHOP_XZ[0], z-SHOP_XZ[1]) > 30 && Math.max(Math.abs(x), Math.abs(z)) < HALF - 200;
+const stationOK = (x, z) => trailDist(x,z) >= LIFT_CLEAR + 5 && featClear(x,z) >= LIFT_CLEAR + 5 && !inPark(x,z) && Math.hypot(x-PARK.x, z-PARK.z) > PARK.r + 20 && Math.hypot(x-SHOP_XZ[0], z-SHOP_XZ[1]) > 30 && Math.max(Math.abs(x), Math.abs(z)) < OLD_HALF - 200;
 // deterministic search for a flat, clear station spot near a preferred point
 function findStation(px, pz, maxR = 160){ let best = null, bs = 1e9; const rnd = mulberry(Math.round(px*7 + pz*13) + 99);
   for (let n = 0; n < 900; n++){ const r = maxR*Math.sqrt(rnd()), a = rnd()*6.283, x = px + Math.cos(a)*r, z = pz + Math.sin(a)*r;
@@ -1045,6 +1102,7 @@ const CONN_DEFS = RAMP ? [
   [valley, J, L_(0)], [J, shopDoor], [L_(0), [-125, 552], L_(6)], [L_(0), [-250, 435], L_(1)], [L_(1), [PARK.x + 92*Math.cos(-2.1), PARK.z + 92*Math.sin(-2.1)]],
   // lift tops -> trail starts (short), trail finishes -> the lift bottom just below them (short)
   ...TRAIL_DEFS.filter(d => d.base).flatMap(d => { const li = 'ABCDEFGH'.indexOf(d.base), top = LIFT_DEFS.findIndex(L => L.serves.includes(d.name));
+    if (top < 0 || li < 0) return [];
     return [[T_(top), tBeg(d.name)], [tEnd(d.name), L_(li)]]; }),
   [LOBBY.entrance, LOBBY.approach, valley],   // main lobby -> valley base plaza
 ];
@@ -1085,6 +1143,14 @@ function exploreLine(wps, half){
   });
   const road = RAMP ? [[0, 385], [150, 330], [250, 200], [80, 80], [-40, 200]] : [valley, J, [PARK.x, PARK.z + PARK.r + 40], L_(1), L_(6)];
   exploreLine(road, 3.4);
+  if (!RAMP){
+    // Connecting roads from the old park edge into each biome, staying off jump corridors.
+    exploreLine([[-400, 520], [-780, 700], [-1120, 980], [-1280, 1200], [-1360, 1420]], 2.6);
+    exploreLine([[-1069, -972], [-1120, -1200], [-1160, -1400], [-1180, -1580]], 2.6);
+    exploreLine([[820, 820], [1080, 980], [1240, 1240], [1360, 1500]], 2.6);
+    exploreLine([[-1360, 1420], [-900, 1500], [200, 1540], [1100, 1500], [1360, 1500]], 2.4);
+    exploreLine([[-1180, -1580], [-400, -1620], [600, -1600], [1200, -1500]], 2.2);
+  }
 }
 // Side trails, fire roads and connectors stay out of the jump park, the pump track and feature footprints.
 // A path that has to meet another path or a named trail does it along that line, not as an X of two ribbons.
@@ -1242,8 +1308,9 @@ export function liftLayoutProblems(){ const out = [];
   return out; }
 
 // ---------- level editor runtime (a flat pad the mountain never uses) ----------
-export const EDITOR_ORIGIN = { x: 2400, z: 2400 };
-const EDITOR_BASE = 48, EDITOR_R = 180, EDITOR_CELL = 4;
+// Wide open flat clearing south of the mountain, outside every peak. Spawn sits in open air on this pad.
+export const EDITOR_ORIGIN = { x: 0, z: 4200 };
+const EDITOR_BASE = 36, EDITOR_R = 360, EDITOR_CLEAR = 1200, EDITOR_CELL = 4;
 const editorFeats = [];
 const editorTrees = [];
 let editorPaths = [];
@@ -1285,10 +1352,10 @@ function bounds(f){
   f.minz = Math.min(f.z, f.z + f.dz * f.L) - f.hw - 2; f.maxz = Math.max(f.z, f.z + f.dz * f.L) + f.hw + 2;
 }
 // Editor jumps use the same landing helper as the mountain.
-export function fitLanding(f, speed = 9){
+export function fitLanding(f, speed = 12){
   if (!f) return f;
   f.editor = true;
-  return shapeLanding(f, { speed });
+  return shapeLanding(f, { speed: Math.max(10, speed) });
 }
 export function aimOnTrail(f, pts, halfW = 2.4){
   if (!f || !pts || pts.length < 2) return f;
@@ -1352,7 +1419,7 @@ export function loadEditorLevel(level){
     if (o.kind === 'start' || o.kind === 'finish') continue;
     const f = specFeature(o); if (!f) continue;
     if (o.kind !== 'hip') aimOnTrail(f, allPts);
-    if (o.kind === 'jump' || o.kind === 'table' || o.kind === 'hip' || o.kind === 'drop' || o.kind === 'ramp') fitLanding(f, 8 + (o.size || 1) * 2);
+    if (o.kind === 'jump' || o.kind === 'table' || o.kind === 'hip' || o.kind === 'drop' || o.kind === 'ramp') fitLanding(f, 11 + (o.size || 1) * 3);
     editorFeats.push(f);
   }
   for (const c of level?.sculpt || []){
@@ -1363,3 +1430,29 @@ export function loadEditorLevel(level){
 }
 export function clearEditorLevel(){ editorOn = false; editorFeats.length = 0; editorTrees.length = 0; editorPaths = []; sculpt.clear(); }
 export function editorActive(){ return editorOn; }
+export function editorFeatures(){ return editorFeats; }
+export function editorClearR(){ return EDITOR_CLEAR; }
+export function inLake(x, z){ return !RAMP && Math.hypot(x - LAKE.x, z - LAKE.z) < LAKE.r; }
+// Night trail lamps sit beside the dirt, clear of the riding line and of jump landings.
+export function trailLightSpots(step = 18){
+  const out = [], side = W + 1.9;
+  for (let t = 0; t < trails.length; t++){
+    const tr = trails[t];
+    if (!tr.pts || tr.pts.length < 2) continue;
+    let acc = 0, next = 10;
+    for (let i = 1; i < tr.pts.length; i++){
+      const ax = tr.pts[i - 1][0], az = tr.pts[i - 1][1], bx = tr.pts[i][0], bz = tr.pts[i][1];
+      const dx = bx - ax, dz = bz - az, len = Math.hypot(dx, dz) || 1;
+      while (next <= acc + len){
+        const u = (next - acc) / len, x0 = ax + dx * u, z0 = az + dz * u;
+        const px = -dz / len, pz = dx / len, sgn = ((i + t) & 1) ? 1 : -1;
+        const x = x0 + px * side * sgn, z = z0 + pz * side * sgn;
+        if (trailDist(x, z) >= W + 1.15 && featClear(x, z) >= 9 && !inLake(x, z) && Math.max(Math.abs(x), Math.abs(z)) < HALF - 8)
+          out.push({ x, z, y: terrainH(x, z) });
+        next += step;
+      }
+      acc += len;
+    }
+  }
+  return out;
+}

@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js';
+import { buildRideWheel, fitWheelRadius, WHEEL_OUTER } from './wheels.js';
 
 const BIKE_URL = new URL('./models/bike.glb', import.meta.url);
 const RIDER_URL = new URL('./models/rider.glb', import.meta.url);
@@ -110,11 +111,39 @@ export function mountRideModels(br, opts = {}){
     }
     // The split clothing was exported double-sided. The shop materials are the ones the painter writes,
     // so the jersey and pants keep taking colour, and both sides draw.
-    br.M.jersey.side = THREE.DoubleSide;
-    br.M.pants.side = THREE.DoubleSide;
-    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh) o.material = mat; };
+    // Front faces only. Double-sided drawing made the rider look inside out in third person.
+    const makeWeave = (step, contrast) => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const c = cv.getContext('2d'); c.fillStyle = '#808080'; c.fillRect(0, 0, 64, 64);
+      for (let y = 0; y < 64; y += step){
+        for (let x = 0; x < 64; x += step){
+          const v = ((x / step + y / step) & 1) ? 128 + contrast : 128 - contrast;
+          c.fillStyle = `rgb(${v},${v},${v})`; c.fillRect(x, y, step, step);
+        }
+      }
+      const tx = new THREE.CanvasTexture(cv);
+      tx.wrapS = tx.wrapT = THREE.RepeatWrapping; tx.repeat.set(14, 14);
+      return tx;
+    };
+    br.M.jersey.side = THREE.FrontSide;
+    br.M.jersey.roughness = 0.74;
+    br.M.jersey.metalness = 0.04;
+    if (!br.M.jersey.bumpMap){ br.M.jersey.bumpMap = makeWeave(2, 26); br.M.jersey.bumpScale = 0.008; br.M.jersey.needsUpdate = true; }
+    br.M.pants.side = THREE.FrontSide;
+    br.M.pants.roughness = 0.82;
+    br.M.pants.metalness = 0.02;
+    if (!br.M.pants.bumpMap){ br.M.pants.bumpMap = makeWeave(4, 22); br.M.pants.bumpScale = 0.01; br.M.pants.needsUpdate = true; }
+    br.M.skin.side = THREE.FrontSide;
+    br.M.skin.color.set(0xd8a882);
+    br.M.skin.roughness = 0.58;
+    br.M.skin.metalness = 0.02;
+    const shoe = br.M.shoe || new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.7 });
+    shoe.side = THREE.FrontSide;
+    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh){ o.material = mat; o.frustumCulled = false; o.castShadow = true; o.receiveShadow = true; } };
     paint(rider, 'Jersey', br.M.jersey);
     paint(rider, 'Pants', br.M.pants);
+    paint(rider, 'Skin', br.M.skin);
+    paint(rider, 'Shoes', shoe);
     const bones = {};
     rider.traverse(o => { if (o.isBone) bones[o.name] = o; });
     rider.updateWorldMatrix(true, true);
@@ -199,6 +228,21 @@ export function mountRideModels(br, opts = {}){
     const origSusp = br.setSusp;
     br.setSusp = (f, r) => { const out = origSusp(f, r); try { susp(f, r); } catch (e) {} return out; };
     if (wheelF && wheelR){ br.wheels.length = 0; br.wheels.push(wheelF, wheelR); }
+    // The source tyre mesh is a coarse casing on a broken magenta atlas, so the rubber reads thick, jagged, and wrongly coloured.
+    // Keep the model axles and spin pivots, and draw a round mountain-bike wheel on each one.
+    const dress = (pivot, node, rear) => {
+      if (!pivot || !node) return;
+      node.traverse(o => { if (o.isMesh) o.visible = false; });
+      const wheel = buildRideWheel(low, rear);
+      pivot.add(wheel);
+      fitWheelRadius(wheel, node, WHEEL_OUTER);
+    };
+    dress(wheelF, node('wheel_F'), false);
+    dress(wheelR, node('wheel_R'), true);
+    const barMesh = node('handlebar_mesh');
+    if (barMesh && barMesh.isMesh){
+      barMesh.material = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.55, metalness: 0.25 });
+    }
     // The procedural bike stays in the tree (so a later failure still has it) but is not drawn.
     hideBikeMeshes(br.frameG); hideBikeMeshes(br.steerG);
     // Ghost the procedural body so the chase cam still reports those parts as visible,
@@ -225,6 +269,8 @@ export function mountRideModels(br, opts = {}){
     if (g && g.scale && g.scale.x !== 1) g.scale.set(1, 1, 1);
     br.syncView = (fp, rag) => {
       rider.visible = !fp && !rag;
+      // The procedural cape is a flat plane. On the skinned rider it reads as a blue slab, so it stays off.
+      if (br.bean && br.bean.cape) br.bean.cape.visible = false;
       const showHands = fp || rag;
       for (const mesh of handMeshes) [].concat(mesh.material).forEach(m => { if (!m) return; m.opacity = showHands ? 1 : 0; m.transparent = !showHands; m.depthWrite = showHands; });
       ghostList.forEach(o => [].concat(o.material).forEach(m => { m.opacity = rag ? 1 : 0; m.transparent = !rag; m.depthWrite = !!rag; }));

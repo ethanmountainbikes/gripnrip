@@ -2,6 +2,7 @@
 // Bike space: +y up, front of the bike = -z, rider's right = +x. Units: metres.
 import * as THREE from 'three';
 import { mountRideModels } from './ridermodel.js';
+import { buildRideWheel } from './wheels.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const UP = V(0, 1, 0);
 
@@ -44,11 +45,12 @@ vec3 skinCol(vec3 p){ p *= uScale;
 
 export function buildBikeRider(frameMat, opts = {}){
   const legacy = !!opts.legacy;
+  const lowGfx = !!opts.low;
   const std = (c, r=0.6, m=0) => new THREE.MeshStandardMaterial({color:c, roughness:r, metalness:m});
   const M = { rubber: std(0x151515, 0.95), black: std(0x1c1c1e, 0.55, 0.3), alu: std(0xb8bcc2, 0.3, 0.9), steel: std(0x8a8f96, 0.35, 0.9),
     gold: std(0xc9a24a, 0.25, 0.9), lower: std(0x111111, 0.4, 0.4), spring: std(0xff6a00, 0.4, 0.3), saddle: std(0x202020, 0.8),
     jersey: std(0xff7a12, 0.85), jersey2: std(0xf2f2f2, 0.85), pants: std(0x23283a, 0.9), shoe: std(0x2a2a2a, 0.8), sole: std(0x111111, 0.9),
-    glove: std(0x1d1d1d, 0.85), helmet: std(0x141416, 0.75, 0.05), helmet2: std(0x3a3b40, 0.6), visor: std(0x222222, 0.5),
+    glove: std(0x1d1d1d, 0.85), helmet: std(0x242830, 0.48, 0.12), helmet2: std(0xd8dde6, 0.38, 0.2), visor: std(0x222222, 0.5),
     lens: new THREE.MeshStandardMaterial({color:0x3a6ea8, roughness:0.05, metalness:0.9}), skin: std(0xd9a27a, 0.7), pad: std(0x333333, 0.8), strap: std(0x111111, 0.8), cape: new THREE.MeshStandardMaterial({color:0x1f5fbf, roughness:0.7, side:THREE.DoubleSide}), frame: frameMat };
   const root = new THREE.Group();
   // ---- bike geometry (side view anchors) ----
@@ -96,20 +98,9 @@ export function buildBikeRider(frameMat, opts = {}){
   for (const g of GRIP){ sb.add(new THREE.CylinderGeometry(0.017, 0.017, 0.13, 12), M.rubber, at(g.x, g.y, g.z, 0, 0, Math.PI/2));
     sb.add(new THREE.CapsuleGeometry(0.008, 0.09, 3, 6), M.alu, at(g.x*0.78, g.y + 0.008, g.z - 0.05, 0, Math.sign(g.x)*0.4, Math.PI/2)); }
   lb.add(new THREE.SphereGeometry(0.028, 10, 8).scale(0.8, 1.1, 1.3), M.black, at(-0.1, FA.y + 0.09, FA.z + 0.07));
-  // wheels: knobby tyre, rim, 28 spokes, hub, 203/180 mm rotors
+  // wheels: round casing, small tread blocks, visible spokes. The loaded bike model swaps these for the same shape.
   const wheels = [];
-  const makeWheel = (center, parent, rear) => { const w = new THREE.Group(); w.position.copy(center); parent.add(w); const wb = new Bucket();
-    const ry = at(0,0,0,0,Math.PI/2,0);
-    wb.add(new THREE.TorusGeometry(R - 0.032, 0.042, 8, 28), M.rubber, ry); wb.add(new THREE.TorusGeometry(R - 0.07, 0.014, 6, 24), M.black, ry);
-    const knob = new THREE.SphereGeometry(0.012, 5, 4);
-    for (let i = 0; i < 16; i++){ const a = i/16*Math.PI*2;
-      for (const sx of i%2 ? [-0.028, 0.028] : [0]) { const r = R - 0.03 + (sx ? 0.03 : 0.04); wb.add(knob, M.rubber, new THREE.Matrix4().compose(V(sx, Math.cos(a)*r, Math.sin(a)*r), new THREE.Quaternion(), V(1, sx ? 0.7 : 1.15, 1.3))); } }
-    wb.add(new THREE.CylinderGeometry(0.028, 0.028, 0.12, 12), M.black, at(0,0,0,0,0,Math.PI/2));
-    for (let i = 0; i < 16; i++){ const a = i/16*Math.PI*2, side = i%2 ? 0.03 : -0.03, a0 = a + (i%4<2 ? 0.25 : -0.25);
-      const p0 = V(side, Math.cos(a0)*0.03, Math.sin(a0)*0.03), p1 = V(0, Math.cos(a)*(R-0.08), Math.sin(a)*(R-0.08)); wb.add(new THREE.CylinderGeometry(0.0022, 0.0022, p0.distanceTo(p1), 4), M.steel, between(p0, p1)); }
-    const rr = rear ? 0.09 : 0.1; wb.add(new THREE.CylinderGeometry(rr, rr, 0.003, 32), M.steel, at(-0.072, 0, 0, 0, 0, Math.PI/2)); wb.add(new THREE.CylinderGeometry(0.045, 0.045, 0.005, 6), M.black, at(-0.072, 0, 0, 0, 0, Math.PI/2));
-    if (rear) for (let k = 0; k < 9; k++) wb.add(new THREE.CylinderGeometry(0.02 + k*0.0048, 0.02 + k*0.0048, 0.003, 20), M.steel, at(0.04 + k*0.004, 0, 0, 0, 0, Math.PI/2));
-    wb.build(w); wheels.push(w); };
+  const makeWheel = (center, parent, rear) => { const w = buildRideWheel(lowGfx, rear); w.position.copy(center); parent.add(w); wheels.push(w); };
   makeWheel(FA, forkLow, false); makeWheel(RA, swingIn, true);
   // crankset: arms + flat pedals with pins (rotating group on the frame)
   const crank = new THREE.Group(); crank.position.copy(BB); frameG.add(crank); const pedals = [];
@@ -196,14 +187,27 @@ export function buildBikeRider(frameMat, opts = {}){
     H(new THREE.CapsuleGeometry(0.032, 0.12, 4, 10).scale(1, 1, 0.5), M.black, 0, 0.015, -0.145, 0, 0, Math.PI/2);
     H(new THREE.TorusGeometry(0.137, 0.008, 6, 28).scale(0.96, 1.14, 1), M.strap, 0, 0.015, 0.0, Math.PI/2);   // goggle strap
     } else {
-      // Rounded full-face shell: a lathe with a brow, a cheek and a chin, then a dark opening and a lens. No logos.
+      // Detailed full-face MTB helmet: contoured shell, crown aero ridge, rear/brow vents, peak visor, chin guard, goggle strap + rear clasp, and reflective lens.
       const shellPts = [[0.02,-0.145],[0.078,-0.132],[0.112,-0.09],[0.128,-0.03],[0.132,0.04],[0.118,0.1],[0.078,0.145],[0.03,0.162],[0,0.166]].map(([x,y]) => new THREE.Vector2(x, y));
       const shell = new THREE.Mesh(new THREE.LatheGeometry(shellPts, 28).scale(1, 1, 1.12), M.helmet); shell.castShadow = true; head.add(shell);
-      const peak = new THREE.Mesh(new THREE.SphereGeometry(0.09, 16, 10).scale(1.35, 0.18, 0.7), M.helmet); peak.position.set(0, 0.09, -0.12); peak.rotation.x = 0.35; peak.castShadow = true; head.add(peak);
+      // Center aero spine & side accent ribs so the helmet reads with crisp form from behind and side
+      H(new THREE.BoxGeometry(0.042, 0.02, 0.21), M.helmet2, 0, 0.156, 0.015, 0.14);
+      for (const s of [-1, 1]){
+        H(new THREE.BoxGeometry(0.022, 0.018, 0.16), M.helmet2, s*0.072, 0.124, 0.02, 0.18, 0, s*0.32);
+        // Rear exhaust vents & brow vents
+        H(new THREE.BoxGeometry(0.036, 0.022, 0.016), M.visor, s*0.052, 0.052, 0.136, -0.22, s*0.28);
+        H(new THREE.BoxGeometry(0.032, 0.018, 0.016), M.visor, s*0.044, -0.02, 0.132, -0.1, s*0.24);
+      }
+      // Lower rear rim trim
+      H(new THREE.TorusGeometry(0.114, 0.01, 8, 24).scale(0.98, 1.08, 1), M.helmet2, 0, -0.095, 0.01, Math.PI/2 + 0.12);
+      const peak = new THREE.Mesh(new THREE.SphereGeometry(0.095, 16, 10).scale(1.38, 0.16, 0.78), M.helmet); peak.position.set(0, 0.095, -0.125); peak.rotation.x = 0.34; peak.castShadow = true; head.add(peak);
+      H(new THREE.BoxGeometry(0.08, 0.008, 0.04), M.helmet2, 0, 0.114, -0.162, 0.34);
       const chin = new THREE.Mesh(new THREE.SphereGeometry(0.07, 18, 14).scale(1.35, 0.55, 0.95), M.helmet); chin.position.set(0, -0.1, -0.07); chin.castShadow = true; head.add(chin);
       const lens = new THREE.Mesh(new THREE.CapsuleGeometry(0.038, 0.1, 6, 16), M.lens); lens.rotation.z = Math.PI/2; lens.position.set(0, -0.008, -0.145); head.add(lens);
       const pad = new THREE.Mesh(new THREE.CapsuleGeometry(0.032, 0.09, 4, 12).scale(1, 1, 0.35), M.black); pad.rotation.z = Math.PI/2; pad.position.set(0, -0.008, -0.125); head.add(pad);
-      H(new THREE.TorusGeometry(0.126, 0.008, 8, 28).scale(0.98, 1.08, 1), M.strap, 0, 0.01, 0, Math.PI/2);
+      // Wide goggle strap + metallic rear clasp
+      H(new THREE.TorusGeometry(0.129, 0.012, 8, 28).scale(0.99, 1.11, 1), M.strap, 0, 0.008, 0.004, Math.PI/2);
+      H(new THREE.BoxGeometry(0.042, 0.026, 0.016), M.alu, 0, 0.008, 0.146);
     } }
   { const cv = document.createElement('canvas'); cv.width = cv.height = 128; const c = cv.getContext('2d'); c.fillStyle = '#1a120c'; c.beginPath(); c.arc(40, 50, 10, 0, 7); c.arc(88, 50, 10, 0, 7); c.fill(); c.lineWidth = 9; c.strokeStyle = '#1a120c'; c.beginPath(); c.arc(64, 64, 34, 0.2*Math.PI, 0.8*Math.PI); c.stroke();
     const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; bean.face = new THREE.Group(); bean.face.visible = false; head.add(bean.face);
@@ -318,7 +322,7 @@ export function buildBikeRider(frameMat, opts = {}){
       joints.hipJ[i].copy(hipJ[i]); joints.knee[i].copy(mid); joints.ankle[i].copy(end);
       kneePad[i].position.copy(mid).add(V(0, -0.04, -0.05)); kneePad[i].quaternion.copy(seg[i ? 'shinR' : 'shinL'].quaternion);
       foot[i].position.copy(end).add(V(0, -0.06, 0)); foot[i].rotation.set(fw > 0.3 ? -0.6*Math.min(1, fw) : 0, 0, 0); }
-    root.rotation.x = tilt; root.rotation.z = pw*0.07*Math.sin(-crankA);   // bike rocks side to side under a standing rider   // tuck no-hander: bike pulled up into the lap
+    root.rotation.x = tilt; root.rotation.z = pw*0.07*Math.sin(-crankA) + (S.riderLean || 0);   // crank rock plus lean counter-rotate
     joints.hip.copy(hip); joints.neck.copy(neck); joints.head.copy(head.position); joints.torsoQ.copy(torso.quaternion);
   }
   for (const k of ['frame','jersey','helmet']) patternize(M[k]);

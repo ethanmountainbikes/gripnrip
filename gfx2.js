@@ -220,6 +220,7 @@ export function showcase(o, P, ctx){
 
   const v3 = new THREE.Vector3();
   out.update = (dt, grPass) => { windU.value += dt; sunV.value.copy(o.SUN_DIR).transformDirection(camera.matrixWorldInverse);
+    ctx.sky.material.uniforms.sunPosition.value.copy(o.SUN_DIR);
     if (imp) imp.step(1.5);
     if (out.silhouettes) out.silhouettes.position.set(camera.position.x, 0, camera.position.z);
     if (out.haze){ const cx = camera.position.x, cz = camera.position.z, gy = o.groundH ? o.groundH(cx, cz) : 0; for (const s of out.haze.sheets){ const u = s.userData; u.a += u.sp*dt; s.position.set(cx + Math.cos(u.a)*u.r, gy + u.y, cz + Math.sin(u.a)*u.r); } }
