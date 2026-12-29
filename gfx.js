@@ -30,8 +30,8 @@ const PRESETS = {
   // pr = render-scale ceiling (x CSS px); gov = governor start step (GOV below). AO passes re-render the whole scene, so they are
   // off by default; the shadow frustum hugs the rider.
   medium: {pr:1.0,  gov:3, shadow:2048, shadowR:40, ao:null, bloom:0.06, smaa:true, dof:false, mblur:false, flare:false, grassR:38, grassCell:0.9,  dust:500,  envI:0.4,  farStep:60, csm:false, godrays:false},
-  high:   {pr:1.25, gov:2, shadow:2048, shadowR:40, ao:null, bloom:0.08, smaa:true, dof:true,  mblur:false, flare:true,  grassR:45, grassCell:0.75, dust:900,  envI:0.45, farStep:50, csm:false, godrays:true},
-  max:    {pr:1.5,  gov:1, shadow:2048, shadowR:40, ao:null, bloom:0.09, smaa:true, dof:true,  mblur:true,  flare:true,  grassR:52, grassCell:0.65, dust:1400, envI:0.5,  farStep:40, csm:false, godrays:true},
+  high:   {pr:1.25, gov:2, shadow:2048, shadowR:40, ao:'ssao', bloom:0.08, smaa:true, dof:true,  mblur:false, flare:true,  grassR:45, grassCell:0.75, dust:900,  envI:0.45, farStep:50, csm:false, godrays:true},
+  max:    {pr:1.5,  gov:1, shadow:2048, shadowR:40, ao:'gtao', bloom:0.09, smaa:true, dof:true,  mblur:true,  flare:true,  grassR:52, grassCell:0.65, dust:1400, envI:0.5,  farStep:40, csm:false, godrays:true},
 };
 // CC0 textures and HDRIs from Poly Haven (polyhaven.com), credited in the Credits menu
 export const GFX_CREDITS = ['Poly Haven (CC0): textures sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; HDRIs pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage)'];
@@ -171,6 +171,8 @@ export function initGfx(o){
       dust.geometry.attributes.position.needsUpdate = true; }
     if (o.flare){ o.flare.position.copy(camera.position).addScaledVector(o.SUN_DIR, 3000); }
     sky.position.copy(camera.position);
+    const day = window.__day;
+    sky.visible = !(day && day.night < 0.4 && day.sunset < 0.45 && window.__hdrSky);
     if (bokeh){ const cm = o.getCam(), cine = feat.dof && cm >= 5 && S.state === 'riding' && !S.lift; bokeh.enabled = cine; if (cine){ v.set(S.x, S.y + 0.9, S.z); bokeh.uniforms.focus.value = camera.position.distanceTo(v); } }
     fin.uniforms.uBlur.value = (P.mblur && g.mb && feat.mb) ? Math.max(0, Math.min(0.02, ((S.speed || 0)*3.6 - 40)/1800)) : 0;
     fin.uniforms.uExp.value = renderer.toneMappingExposure;

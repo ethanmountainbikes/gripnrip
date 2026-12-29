@@ -25,7 +25,7 @@ export function createEditor(api){
   rideBar.style.cssText = 'display:none;position:fixed;left:50%;bottom:12%;transform:translateX(-50%);z-index:40;background:rgba(16,20,16,.9);color:#f3e9d2;padding:8px 14px;border-radius:6px;font:700 18px "Barlow Condensed",sans-serif';
   rideBar.textContent = 'TEST RIDE  ·  Esc or the test-ride bind returns to the editor';
   document.body.appendChild(rideBar);
-  const pad = new THREE.Mesh(new THREE.CircleGeometry(160, 48), new THREE.MeshLambertMaterial({ color: 0xc4a574, transparent: true, opacity: 0.18 }));
+  const pad = new THREE.Mesh(new THREE.CircleGeometry(320, 48), new THREE.MeshLambertMaterial({ color: 0xc4a574, transparent: true, opacity: 0.18 }));
   pad.rotation.x = -Math.PI / 2; pad.position.set(EDITOR_ORIGIN.x, 36.02, EDITOR_ORIGIN.z); group.add(pad);
   const cursorMesh = new THREE.Mesh(new THREE.RingGeometry(0.6, 0.85, 20), new THREE.MeshBasicMaterial({ color: 0xffe08a, side: THREE.DoubleSide }));
   cursorMesh.rotation.x = -Math.PI / 2; cursorMesh.position.y = 36.3; group.add(cursorMesh);
@@ -51,12 +51,21 @@ export function createEditor(api){
         ring.position.set(EDITOR_ORIGIN.x + o.x, terrainH(EDITOR_ORIGIN.x + o.x, EDITOR_ORIGIN.z + o.z) + 0.08, EDITOR_ORIGIN.z + o.z);
         add(ring); return;
       }
-      const col = o.kind === 'start' ? 0x3ddc6a : o.kind === 'finish' ? 0xf0c040 : o.kind === 'tree' ? 0x2f6b32 : o.kind === 'rock' ? 0x8d867c : o.kind === 'log' ? 0x6b4a2a : 0x8a4b24;
       const s = o.size || 1;
-      const geo = o.kind === 'tree' ? new THREE.ConeGeometry(1.1 * s, 6 * s, 7) : o.kind === 'rock' ? new THREE.DodecahedronGeometry(1.1 * s) : o.kind === 'log' ? new THREE.CylinderGeometry(0.28 * s, 0.32 * s, 5 * s, 7) : new THREE.BoxGeometry(1.2, 2.2, 0.2);
-      const m = new THREE.Mesh(geo, mat(i === selected ? 0xffe08a : col));
       const gy = terrainH(EDITOR_ORIGIN.x + o.x, EDITOR_ORIGIN.z + o.z);
-      m.position.set(EDITOR_ORIGIN.x + o.x, gy + (o.kind === 'tree' ? 3 * s : o.kind === 'log' ? 0.32 * s : 1.1), EDITOR_ORIGIN.z + o.z);
+      const sel = i === selected;
+      if (o.kind === 'tree'){
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.16 * s, 0.24 * s, 2.4 * s, 7), mat(sel ? 0xffe08a : 0x6b4428));
+        trunk.position.set(EDITOR_ORIGIN.x + o.x, gy + 1.2 * s, EDITOR_ORIGIN.z + o.z);
+        const crown = new THREE.Mesh(new THREE.SphereGeometry(1.35 * s, 8, 6), mat(sel ? 0xffe08a : 0x2f6b32));
+        crown.position.set(EDITOR_ORIGIN.x + o.x, gy + 3.1 * s, EDITOR_ORIGIN.z + o.z);
+        crown.scale.y = 1.25;
+        add(trunk); add(crown); return;
+      }
+      const col = o.kind === 'start' ? 0x3ddc6a : o.kind === 'finish' ? 0xf0c040 : o.kind === 'rock' ? 0x8d867c : o.kind === 'log' ? 0x6b4a2a : 0x8a4b24;
+      const geo = o.kind === 'rock' ? new THREE.DodecahedronGeometry(1.15 * s, 1) : o.kind === 'log' ? new THREE.CylinderGeometry(0.28 * s, 0.32 * s, 5 * s, 8) : new THREE.BoxGeometry(0.18, 2.4, 1.6);
+      const m = new THREE.Mesh(geo, mat(sel ? 0xffe08a : col));
+      m.position.set(EDITOR_ORIGIN.x + o.x, gy + (o.kind === 'log' ? 0.32 * s : o.kind === 'rock' ? 0.7 * s : 1.2), EDITOR_ORIGIN.z + o.z);
       m.rotation.y = o.yaw || 0;
       if (o.kind === 'log') m.rotation.z = Math.PI / 2;
       add(m);
@@ -276,7 +285,7 @@ export function createEditor(api){
     cursorMesh.position.set(EDITOR_ORIGIN.x + cursor.x, terrainH(EDITOR_ORIGIN.x + cursor.x, EDITOR_ORIGIN.z + cursor.z) + 0.12, EDITOR_ORIGIN.z + cursor.z);
     if (riding){ if (race) raceT += dt; watchFinish(); return; }
     const nx = (inp.lsx || 0), nz = (inp.lsy || 0);
-    if (nx || nz){ cursor.x = Math.max(-160, Math.min(160, cursor.x + nx * 18 * dt)); cursor.z = Math.max(-160, Math.min(160, cursor.z + nz * 18 * dt)); }
+    if (nx || nz){ cursor.x = Math.max(-320, Math.min(320, cursor.x + nx * 18 * dt)); cursor.z = Math.max(-320, Math.min(320, cursor.z + nz * 18 * dt)); }
     if (inp.pressed?.A) atCursor();
     if (inp.pressed?.X) rotate(0.25);
     if (inp.pressed?.LB) resize(0.1);

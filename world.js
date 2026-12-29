@@ -899,10 +899,7 @@ export function terrainH(x, z){
   if (editorOn){
     const d = Math.hypot(x - EDITOR_ORIGIN.x, z - EDITOR_ORIGIN.z);
     if (d < EDITOR_R) return EDITOR_BASE + sculptAt(x, z);
-    if (d < EDITOR_CLEAR){
-      const w = 1 - smooth(EDITOR_R, EDITOR_CLEAR, d);
-      return EDITOR_BASE * w + terrainRaw(x, z).h * (1 - w);
-    }
+    if (d < EDITOR_CLEAR) return EDITOR_BASE;
   }
   const raw = terrainRaw(x, z);
   if (!PADS.length) return raw.h;
@@ -1310,8 +1307,8 @@ export function liftLayoutProblems(){ const out = [];
 
 // ---------- level editor runtime (a flat pad the mountain never uses) ----------
 // Wide open flat clearing south of the mountain, outside every peak. Spawn sits in open air on this pad.
-export const EDITOR_ORIGIN = { x: 0, z: 2680 };
-const EDITOR_BASE = 36, EDITOR_R = 180, EDITOR_CLEAR = 460, EDITOR_CELL = 4;
+export const EDITOR_ORIGIN = { x: 0, z: 4200 };
+const EDITOR_BASE = 36, EDITOR_R = 360, EDITOR_CLEAR = 1200, EDITOR_CELL = 4;
 const editorFeats = [];
 const editorTrees = [];
 let editorPaths = [];

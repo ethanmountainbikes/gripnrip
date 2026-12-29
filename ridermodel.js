@@ -111,11 +111,18 @@ export function mountRideModels(br, opts = {}){
     }
     // The split clothing was exported double-sided. The shop materials are the ones the painter writes,
     // so the jersey and pants keep taking colour, and both sides draw.
-    br.M.jersey.side = THREE.DoubleSide;
-    br.M.pants.side = THREE.DoubleSide;
-    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh) o.material = mat; };
+    // Front faces only. Double-sided drawing made the rider look inside out in third person.
+    br.M.jersey.side = THREE.FrontSide;
+    br.M.pants.side = THREE.FrontSide;
+    br.M.skin.side = THREE.FrontSide;
+    br.M.skin.color.set(0xe0b08a);
+    br.M.skin.roughness = 0.62;
+    const shoe = br.M.shoe || new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.7 });
+    const paint = (root, name, mat) => { const o = byName(root, name); if (o && o.isMesh){ o.material = mat; o.frustumCulled = false; } };
     paint(rider, 'Jersey', br.M.jersey);
     paint(rider, 'Pants', br.M.pants);
+    paint(rider, 'Skin', br.M.skin);
+    paint(rider, 'Shoes', shoe);
     const bones = {};
     rider.traverse(o => { if (o.isBone) bones[o.name] = o; });
     rider.updateWorldMatrix(true, true);
@@ -241,6 +248,8 @@ export function mountRideModels(br, opts = {}){
     if (g && g.scale && g.scale.x !== 1) g.scale.set(1, 1, 1);
     br.syncView = (fp, rag) => {
       rider.visible = !fp && !rag;
+      // The procedural cape is a flat plane. On the skinned rider it reads as a blue slab, so it stays off.
+      if (br.bean && br.bean.cape) br.bean.cape.visible = false;
       const showHands = fp || rag;
       for (const mesh of handMeshes) [].concat(mesh.material).forEach(m => { if (!m) return; m.opacity = showHands ? 1 : 0; m.transparent = !showHands; m.depthWrite = showHands; });
       ghostList.forEach(o => [].concat(o.material).forEach(m => { m.opacity = rag ? 1 : 0; m.transparent = !rag; m.depthWrite = !!rag; }));

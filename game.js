@@ -12,6 +12,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { DIFF, W, HALF, PARK, trails, features, spots, groundH, terrainH, featH, featBase, featAxis, BOULDERS, boulderH, rockTop, rockContact, bigBouldersNear, base, isDirt, inPark, nearTrails, nearTrees, treesInCell, TCELL, LIFTS, connectors, CW, SHOP, WORLD, RAMPAGE, trailDist, layoutTag, parkLayoutTag, editorTrunks, inEditorPad, LOBBY, inLobby, biomeAt, LAKE, inLake, editorActive, editorFeatures, EDITOR_ORIGIN, trailLightSpots } from './world.js';
 import { createLobby } from './lobby.js';
 import { readPad, padFamily, glyph, padText, needsSetup, loadProfiles, GLYPHS } from './pad.js';
@@ -19,6 +20,7 @@ import { createPadWizard } from './padwiz.js';
 import { loadBinds, proposeBind, swapBind, conflict, keyLabel, padLabel as padLabelStd, actionLabel, ACTIONS, KB_DEFAULT, PAD_DEFAULT, spawnHold, clearSpawn, respawnChoice } from './binds.js';
 import { isRaceUnlocked, migrateCleared, advanceCheckpoint, checkpointsDone, shouldSubmit, clearKey } from './race.js';
 import { createEditor } from './editor.js';
+import { createTouch } from './touch.js';
 import { initSfx, setSfxVolume, setAmbience, updateSfx, sfxLand, sfxCrash, sfxLiftStart, musicPlaying } from './sfx.js';
 const RAMP = WORLD === 'rampage';   // Red Bull Rampage-inspired desert world
 
@@ -152,7 +154,17 @@ function updateDayNight(){
   else if (dawn > 0.2){ zen.set(0.42, 0.28, 0.55); hor.set(0.98, 0.55, 0.28); }
   else { zen.set(0.38, 0.55, 0.82); hor.set(0.78, 0.86, 0.92); }
   scene.fog.color.setRGB(hor.x, hor.y, hor.z);
-  scene.background.copy(scene.fog.color);
+  const dayAmt = Math.max(0, Math.min(1, (1 - night) * (1 - sunset * 0.9)));
+  if (hdrSky && dayAmt > 0.12){
+    scene.background = hdrSky;
+    scene.backgroundIntensity = 0.35 + dayAmt * 0.85;
+    skyDome.visible = dayAmt < 0.78;
+  } else {
+    if (!scene.background || !scene.background.isColor) scene.background = new THREE.Color(SKY);
+    scene.background.copy(scene.fog.color);
+    scene.backgroundIntensity = 1;
+    skyDome.visible = true;
+  }
   sun.intensity = THREE.MathUtils.lerp(3.15, 0.12, night) * (1 - sunset * 0.12);
   sun.color.set(night > 0.5 ? 0x9bb0d0 : sunset > 0.25 ? 0xff8a4e : 0xffc56a);
   hemi.color.set(sunset > 0.2 ? 0xffc2a0 : 0xffd7a4);
@@ -172,6 +184,12 @@ function updateDayNight(){
   updateSunRays(night, sunset, sunY);
   window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), sunset: +sunset.toFixed(3), lamp, rays: sunRays.userData.on || 0, lights: trailLamps.userData.on || 0 };
 }
+let hdrSky = null;
+new RGBELoader().load(RAMP ? 'tex/quarry_01_puresky.hdr' : 'tex/pizzo_pernice_puresky.hdr', t => {
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  hdrSky = t;
+  window.__hdrSky = true;
+}, undefined, () => { window.__hdrSky = false; });
 let waterMesh = null;
 const LOW_GFX = (SETTINGS.gfx || 'low') === 'low';
 const trailLamps = (() => {
@@ -211,7 +229,23 @@ function updateTrailLights(night){
 const sunRays = (() => {
   const g = new THREE.Group(); g.name = 'sunRays'; g.userData.on = 0;
   const n = LOW_GFX ? 4 : 7;
-  const mat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const rayCv = document.createElement('canvas'); rayCv.width = 64; rayCv.height = 128;
+  const rayCtx = rayCv.getContext('2d');
+  const rayGrad = rayCtx.createLinearGradient(0, 0, 64, 0);
+  rayGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  rayGrad.addColorStop(0.35, 'rgba(255,255,255,0.85)');
+  rayGrad.addColorStop(0.65, 'rgba(255,255,255,0.85)');
+  rayGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  rayCtx.fillStyle = rayGrad; rayCtx.fillRect(0, 0, 64, 128);
+  const rayFade = rayCtx.createLinearGradient(0, 0, 0, 128);
+  rayFade.addColorStop(0, 'rgba(0,0,0,0)');
+  rayFade.addColorStop(0.2, 'rgba(0,0,0,1)');
+  rayFade.addColorStop(0.8, 'rgba(0,0,0,1)');
+  rayFade.addColorStop(1, 'rgba(0,0,0,0)');
+  rayCtx.globalCompositeOperation = 'destination-in';
+  rayCtx.fillStyle = rayFade; rayCtx.fillRect(0, 0, 64, 128);
+  const rayMap = new THREE.CanvasTexture(rayCv);
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffe2a8, map: rayMap, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
   for (let i = 0; i < n; i++){
     const shaft = new THREE.Mesh(new THREE.PlaneGeometry(LOW_GFX ? 1.8 : 2.3, LOW_GFX ? 16 : 20), mat);
     shaft.frustumCulled = false; g.add(shaft);
@@ -439,7 +473,7 @@ function updateChunks(px, pz, budgetMs = 6, maxR = LOAD_R){
   const R = Math.ceil(maxR/CH), pi = Math.floor(px/CH), pj = Math.floor(pz/CH);
   for (let i=pi-R;i<=pi+R;i++) for (let j=pj-R;j<=pj+R;j++){
     if (!editorActive() && (i*CH > HALF+CH || (i+1)*CH < -HALF-CH || j*CH > HALF+CH || (j+1)*CH < -HALF-CH)) continue;
-    if (editorActive()){ const cx = (i+0.5)*CH, cz = (j+0.5)*CH; if (Math.hypot(cx - EDITOR_ORIGIN.x, cz - EDITOR_ORIGIN.z) > 520) continue; }
+    if (editorActive()){ const cx = (i+0.5)*CH, cz = (j+0.5)*CH; if (Math.hypot(cx - EDITOR_ORIGIN.x, cz - EDITOR_ORIGIN.z) > 980) continue; }
     const dx = Math.max(i*CH-px, 0, px-(i+1)*CH), dz = Math.max(j*CH-pz, 0, pz-(j+1)*CH), d = Math.hypot(dx,dz);
     if (d <= maxR && !chunks.has(ckey(i,j))) need.push([d,i,j]); }
   need.sort((a,b)=>a[0]-b[0]);
@@ -450,7 +484,7 @@ function updateChunks(px, pz, budgetMs = 6, maxR = LOAD_R){
 }
 function rebuildEditorGround(){
   const px = EDITOR_ORIGIN.x, pz = EDITOR_ORIGIN.z;
-  for (const [k, ch] of [...chunks]){ if (Math.hypot((ch.ci+0.5)*CH - px, (ch.cj+0.5)*CH - pz) < 560) disposeChunk(k); }
+  for (const [k, ch] of [...chunks]){ if (Math.hypot((ch.ci+0.5)*CH - px, (ch.cj+0.5)*CH - pz) < 1040) disposeChunk(k); }
   if (FARMESH) FARMESH.visible = !editorActive();
   if (editorActive()) updateChunks(px, pz, 1e9, 280);
 }
@@ -726,9 +760,23 @@ function readInput(){
   inp.spawnMod = held(padBind('spawnMod'));
   inp.droneHeld = held(padBind('drone'));
   if (inp.wheelieChord || inp.kbWheelie){ inp.pumpHold = false; inp.pop = false; inp.counter = false; }
+  if (TOUCH && TOUCH.active){
+    const t = TOUCH.state;
+    inp.steer = THREE.MathUtils.clamp(inp.steer + t.lx, -1, 1);
+    inp.lean = THREE.MathUtils.clamp(inp.lean + t.ly, -1, 1);
+    inp.bank = THREE.MathUtils.clamp((inp.bank || 0) + t.rx, -1, 1);
+    inp.pedal = Math.max(inp.pedal, t.pedal);
+    inp.brake = Math.max(inp.brake, t.brake);
+    if (t.pump) inp.pumpHold = true;
+    if (t.pop){ inp.pop = true; t.pop = false; }
+    if (t.marker){ inp.touchMarker = true; t.marker = false; }
+    inp.lsy = t.ly; inp.ry = t.ry;
+    if (t.ly <= -0.62 && t.ry <= -0.62) inp.wheelieChord = true;
+  }
   if (window.__forceInp) Object.assign(inp, window.__forceInp);
   return inp;
 }
+const TOUCH = createTouch(code => onPress(code));
 
 // ---------- Game state ----------
 const S = { x:0,y:0,z:0, yaw:0, speed:0, vy:0, vx:0, vz:0, air:false, airT:0, pitch:0, spin:0, takeoffPitch:0, lean:0,
@@ -1221,10 +1269,10 @@ function step(dt, inp){
     // carve lean from actual cornering (v * yaw-rate / g)
     const yawRate = wrapA(S.travel - slipPrev)/dt;
     const stickLean = (inp.bank || 0) * 0.62;
-    S.lean = THREE.MathUtils.lerp(S.lean, THREE.MathUtils.clamp(Math.atan(-yawRate*S.speed/G)*0.35 + stickLean, -0.75, 0.75), Math.min(1,dt*8));
+    S.lean = THREE.MathUtils.lerp(S.lean, THREE.MathUtils.clamp(Math.atan(-yawRate*S.speed/G)*0.35 + stickLean, -0.75, 0.75), Math.min(1,dt*5.4));
     // Visual lean is stronger and slower than the physics lean. Crash rules still read S.lean.
     const visWant = THREE.MathUtils.clamp(S.lean * (1.18 + Math.min(0.42, S.speed / 28)), -1.05, 1.05);
-    S.leanVis = THREE.MathUtils.lerp(S.leanVis || 0, visWant, Math.min(1, dt * 4.2));
+    S.leanVis = THREE.MathUtils.lerp(S.leanVis || 0, visWant, Math.min(1, dt * 3.1));
     S.weight = THREE.MathUtils.lerp(S.weight||0, THREE.MathUtils.clamp(inp.lean + inp.brake*0.5 - inp.pedal*0.2, -1, 1), Math.min(1, dt*6));
     S.vx = -Math.sin(S.travel)*S.speed; S.vz = -Math.cos(S.travel)*S.speed;
     let nx = S.x + S.vx*dt, nz = S.z + S.vz*dt, ng = groundH(nx,nz);
@@ -1361,13 +1409,13 @@ function step(dt, inp){
       if (w.tip){ S.wheelie = false; crash('Looped out!'); return; }
       S.wheelie = w.active;
       if (w.active){ S.pitch = w.pitch; S.y = hr + Math.sin(S.pitch) * WHEEL_R; }
-      else if (!drop && Math.abs(sup.y - ng) < 0.45){ S.pitch = THREE.MathUtils.lerp(S.pitch, sup.pitch, Math.min(1, dt*10)); S.y = sup.y; }
-      else { S.y = ng; S.pitch = THREE.MathUtils.lerp(S.pitch, Math.atan(slope), Math.min(1, dt*12)); } }
+      else if (!drop && Math.abs(sup.y - ng) < 0.45){ S.pitch = THREE.MathUtils.lerp(S.pitch, sup.pitch, Math.min(1, dt*7)); S.y = sup.y; }
+      else { S.y = ng; S.pitch = THREE.MathUtils.lerp(S.pitch, Math.atan(slope), Math.min(1, dt*8)); } }
     // came up short against a face too steep to roll up: that's a case, not a place to get stuck
     S.stuckT = (S.speed < 0.6 && slope > 0.25 && featH(S.x, S.z) > 0.05) ? (S.stuckT||0) + dt : 0;
     if (S.stuckT > 1.2 && S.crashT <= 0){ S.stuckT = 0; crash('Cased it!'); }
     S.spin *= Math.exp(-dt*12); S.tweak = (S.tweak||0)*Math.exp(-dt*10); S.nose = (S.nose||0)*Math.exp(-dt*10);
-    S.dust = (S.sliding ? 1 : 0) + (inp.brake > 0.5 && S.speed > 6 ? 0.5 : 0) + (!onTrail && S.speed > 4 ? 0.6 : 0);
+    S.dust = (S.sliding ? 1 : 0) + (inp.brake > 0.5 && S.speed > 6 ? 0.5 : 0) + (!onTrail && S.speed > 4 ? 0.6 : 0) + (S.speed > 3 ? 0.55 : 0);
     if (hitBoulders()) return;
     if (bodyHazards()) return;
     if (S.speed > 4) for (const t of nearTrees(S.x, S.z)) if ((t.x-S.x)**2 + (t.z-S.z)**2 < 0.55) { crash('Hit a tree!'); return; }
@@ -1479,20 +1527,34 @@ const arc = $('speedArc'), arcLen = arc.getTotalLength();
 let fpsT=0, fpsN=0, camRoll = 0, fpCam = { y: 0, pitch: 0, yaw: 0, roll: 0, rollV: 0, on: false };
 const fpV = new THREE.Vector3();
 // dust particles (slides, hard braking, off-trail, landings)
-const DN = 400, dustPos = new Float32Array(DN*3), dustVel = new Float32Array(DN*3), dustLife = new Float32Array(DN); let dustI = 0;
+const DUST_SCALE = ({ low: 0.45, medium: 0.75, high: 1, max: 1.25 })[SETTINGS.gfx || 'low'] || 0.45;
+const DN = Math.round(400 * Math.max(0.45, DUST_SCALE)), dustPos = new Float32Array(DN*3), dustVel = new Float32Array(DN*3), dustLife = new Float32Array(DN); let dustI = 0;
 const dustGeo = new THREE.BufferGeometry(); dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
-const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({color:0xb89a72, size:0.22, transparent:true, opacity:0.45, depthWrite:false, map:(()=>{ const c=document.createElement('canvas'); c.width=c.height=32; const x=c.getContext('2d'); const g=x.createRadialGradient(16,16,0,16,16,16); g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,32,32); return new THREE.CanvasTexture(c); })()}));
+const dustPts = new THREE.Points(dustGeo, new THREE.PointsMaterial({color:0xc4a27a, size:0.42 * DUST_SCALE + 0.12, transparent:true, opacity:0.62, depthWrite:false, map:(()=>{ const c=document.createElement('canvas'); c.width=c.height=32; const x=c.getContext('2d'); const g=x.createRadialGradient(16,16,0,16,16,16); g.addColorStop(0,'rgba(255,255,255,1)'); g.addColorStop(1,'rgba(255,255,255,0)'); x.fillStyle=g; x.fillRect(0,0,32,32); return new THREE.CanvasTexture(c); })()}));
 dustPts.frustumCulled = false; scene.add(dustPts);
+const CN = Math.round(48 * DUST_SCALE) + 12, chunkPos = new Float32Array(CN*3), chunkVel = new Float32Array(CN*3), chunkLife = new Float32Array(CN); let chunkI = 0;
+const chunkGeo = new THREE.BufferGeometry(); chunkGeo.setAttribute('position', new THREE.BufferAttribute(chunkPos, 3));
+const chunkPts = new THREE.Points(chunkGeo, new THREE.PointsMaterial({ color: 0x6b4a2c, size: 0.16, transparent: true, opacity: 0.95, depthWrite: false }));
+chunkPts.frustumCulled = false; scene.add(chunkPts);
 function spawnDust(dt){
-  let n = Math.floor((S.dust||0)*S.speed*dt*6 + Math.random()); if (!S.dust) n = 0;
+  let n = Math.floor((S.dust||0)*S.speed*dt*10*DUST_SCALE + Math.random()); if (!S.dust) n = 0;
   if (S.dustBurst){ n += Math.floor(S.dustBurst*40); S.dustBurst = 0; }
   const rx = S.x + Math.sin(S.yaw)*0.55, rz = S.z + Math.cos(S.yaw)*0.55;
   for (let i=0;i<n;i++){ const j = dustI = (dustI+1)%DN;
-    dustPos[j*3]=rx+(Math.random()-.5)*0.4; dustPos[j*3+1]=S.y+0.1; dustPos[j*3+2]=rz+(Math.random()-.5)*0.4;
-    dustVel[j*3]=(Math.random()-.5)*2 + S.vx*0.3; dustVel[j*3+1]=Math.random()*1.5+0.3; dustVel[j*3+2]=(Math.random()-.5)*2 + S.vz*0.3; dustLife[j]=0.6+Math.random()*0.6; }
+    dustPos[j*3]=rx+(Math.random()-.5)*0.55; dustPos[j*3+1]=S.y+0.12; dustPos[j*3+2]=rz+(Math.random()-.5)*0.55;
+    dustVel[j*3]=(Math.random()-.5)*2.4 + S.vx*0.25; dustVel[j*3+1]=Math.random()*1.8+0.4; dustVel[j*3+2]=(Math.random()-.5)*2.4 + S.vz*0.25; dustLife[j]=0.7+Math.random()*0.7; }
+  if (S.dust && S.speed > 4 && Math.random() < 0.55 * DUST_SCALE){
+    const j = chunkI = (chunkI + 1) % CN;
+    chunkPos[j*3] = rx + (Math.random() - 0.5) * 0.3; chunkPos[j*3+1] = S.y + 0.08; chunkPos[j*3+2] = rz + (Math.random() - 0.5) * 0.3;
+    chunkVel[j*3] = (Math.random() - 0.5) * 1.6 - S.vx * 0.15; chunkVel[j*3+1] = 1.2 + Math.random() * 1.6; chunkVel[j*3+2] = (Math.random() - 0.5) * 1.6 - S.vz * 0.15;
+    chunkLife[j] = 0.45 + Math.random() * 0.35;
+  }
   for (let j=0;j<DN;j++){ if (dustLife[j] <= 0){ dustPos[j*3+1] = -1e4; continue; } dustLife[j] -= dt;
     dustPos[j*3]+=dustVel[j*3]*dt; dustPos[j*3+1]+=dustVel[j*3+1]*dt; dustPos[j*3+2]+=dustVel[j*3+2]*dt; dustVel[j*3+1]-=0.8*dt; }
+  for (let j=0;j<CN;j++){ if (chunkLife[j] <= 0){ chunkPos[j*3+1] = -1e4; continue; } chunkLife[j] -= dt;
+    chunkPos[j*3]+=chunkVel[j*3]*dt; chunkPos[j*3+1]+=chunkVel[j*3+1]*dt; chunkPos[j*3+2]+=chunkVel[j*3+2]*dt; chunkVel[j*3+1]-=9*dt; }
   dustGeo.attributes.position.needsUpdate = true;
+  chunkGeo.attributes.position.needsUpdate = true;
 }
 let presentAt = 0;
 function frame(){
@@ -1502,6 +1564,7 @@ function frame(){
   const inp = readInput(); padWiz.tick(); if (Object.keys(inp.pressed).length) startAudio();
   if (editorApi && editorApi.isOpen()) editorApi.tick(dt, inp);
   if (S.state === 'riding' && !menu.open && !shopOpen && !bigMap.open) spawnFrame(inp);
+  if (inp.touchMarker && S.state === 'riding') trySetSpawn();
   emoteFrame(dt, inp);
   for (const k in inp.pressed) onPress(k);
   backHold = 0; backWas = false;
@@ -1894,7 +1957,7 @@ const PAGES = {
     <p><b>Fonts:</b> Bebas Neue & Barlow Condensed (SIL Open Font License, Google Fonts).</p>
     <p><b>Name filter word list:</b> List of Dirty, Naughty, Obscene, and Otherwise Bad Words by Shutterstock (LDNOOBW), CC BY 4.0.</p>
     <p><b>Trick references:</b> Red Bull slopestyle trick dictionary, X Games BMX Tricktionary, riding.guide.</p>
-    <p><b>Graphics Medium/High/Max:</b> CC0 textures & HDRIs from Poly Haven (polyhaven.com): sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock; skies pizzo_pernice_puresky (Mountain), quarry_01_puresky (Rampage).</p>
+    <p><b>Skies, textures and HDRIs:</b> CC0 from Poly Haven (polyhaven.com). Daytime sky uses pizzo_pernice_puresky (Mountain) and quarry_01_puresky (Rampage). Textures: sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock.</p>
     <p><b>Engine:</b> three.js (MIT).</p></div>`, items:[{label:'‹ Back', act:back}]}),
   controls: () => ({title:'CONTROLS', html:'<p class="mpNote">Select a row, then press the new key or button. A shared control (map and drone, camera reset and shop, shift-up and emote, brake and the respawn modifier) is not a conflict. Wheelie, hop, and stick tricks stay on the sticks.</p>', items: controlItems()}),
   pause: () => ({title:'PAUSED', items:[
@@ -2061,8 +2124,8 @@ const SKINS = {
     {id:'flames', name:'Flames', price:700, mode:9, a:0xffe14d, b:0x151515, c:0xff4b12},
     {id:'bean', name:'Buckle Bean', price:2000, mode:5, a:0x9a5a2e, b:0x1f5fbf, c:0xf2b705, r:0.45, m:0.1, desc:'Bean brown shell, smiley face, blue cape stripe, gold buckle.'} ],
   goggles: [ {id:'stock', name:'Blue Mirror', price:0, a:0x3a6ea8}, {id:'clear', name:'Clear', price:100, a:0xcfd8dc, m:0.2}, {id:'gold', name:'Gold Mirror', price:150, a:0xd4a017}, {id:'red', name:'Fire Red', price:200, a:0xd62a1e}, {id:'smoke', name:'Smoke', price:120, a:0x222428}, {id:'bean', name:'Buckle Bean', price:300, a:0xf2b705, m:0.95, desc:'Gold buckle lenses with a royal-blue strap.'} ] };
-const SKIN_CATS = ['paint','jersey','pants','helmet','goggles'], SHOP_TABS = ['bikes', ...SKIN_CATS];
-const TAB_LABEL = {bikes:'Bikes', paint:'Paint', jersey:'Jersey', pants:'Pants', helmet:'Helmet', goggles:'Goggles'};
+const SKIN_CATS = ['paint','jersey','pants','helmet','goggles'], SHOP_TABS = ['bikes', 'outfit', ...SKIN_CATS];
+const TAB_LABEL = {bikes:'Bikes', outfit:'Skins', paint:'Paint', jersey:'Jersey', pants:'Pants', helmet:'Helmet', goggles:'Goggles'};
 const ownedSkins = new Set(LS.get('trailDescent.cosmetics', []));
 const skinOf = LS.get('trailDescent.skins', {});   // { bikeId: {paint, jersey, pants, helmet, goggles} }
 const isOwned = (cat, it) => it.price === 0 || ownedSkins.has(cat + ':' + it.id);
@@ -2071,7 +2134,15 @@ let chromeEnv = null;
 function setSkin(mat, it, fallback){ const u = mat.userData.skin;
   if (u){ u.uMode.value = it.mode || 0; u.uA.value.set(it.a ?? fallback); if (it.b !== undefined) u.uB.value.set(it.b); if (it.c !== undefined) u.uC.value.set(it.c); }
   mat.color.set(it.a ?? fallback); }
-function applySkins(over){ skinRider(BR, BIKE, k => (over && over[0] === k) ? over[1] : equippedSkin(BIKE, k)); }
+function applySkins(over){
+  const fit = equippedOutfit(BIKE);
+  skinRider(BR, BIKE, k => {
+    if (over && over[0] === k) return over[1];
+    if (over && over[0] === 'outfit' && over[1] && over[1][k]) return SKINS[k].find(i => i.id === over[1][k]) || equippedSkin(BIKE, k);
+    if (!over && fit && fit[k]) return SKINS[k].find(i => i.id === fit[k]) || equippedSkin(BIKE, k);
+    return equippedSkin(BIKE, k);
+  });
+}
 // skin any bike+rider (yours, or a remote rider in multiplayer: sk = [bike, paint, jersey, pants, helmet, goggles] indices)
 function skinRemote(BRx, leanX, sk){ const bk = BIKES[sk[0]] || BIKES[0]; if (BRx.noBikeScale) leanX.scale.set(1, 1, 1); else leanX.scale.set(...bk.scale); skinRider(BRx, bk, k => SKINS[k][sk[1 + SKIN_CATS.indexOf(k)]] || SKINS[k][0]); }
 const mySkin = () => [Math.max(0, BIKES.indexOf(BIKE)), ...SKIN_CATS.map(c => Math.max(0, SKINS[c].indexOf(equippedSkin(BIKE, c))))].map(v => Math.min(31, v));
@@ -2081,10 +2152,31 @@ function skinRider(BR, BIKE, g){ const M = BR.M;
   M.frame.envMap = p.env ? chromeEnv : null; M.frame.needsUpdate = true;
   setSkin(M.jersey, g('jersey')); { const h = g('helmet'); setSkin(M.helmet, h); M.helmet.roughness = h.r ?? 0.6; M.helmet.metalness = h.m ?? 0.1; } M.pants.color.set(g('pants').a);
   const gg = g('goggles'); M.lens.color.set(gg.a); M.lens.metalness = gg.m ?? 0.9;
-  const jr = g('jersey'), pa = g('pants'), hm = g('helmet'); BR.bean.cape.visible = jr.id === 'bean'; BR.bean.belt.visible = pa.id === 'bean'; BR.bean.face.visible = hm.id === 'bean'; M.strap.color.set(gg.id === 'bean' ? 0x1f5fbf : 0x111111); }
+  const jr = g('jersey'), pa = g('pants'), hm = g('helmet');
+  // Skinned rider: the cape plane looks like a flat slab, so the Bean look stays on the jersey colours.
+  BR.bean.cape.visible = jr.id === 'bean' && !(BR.model && BR.model.ready);
+  BR.bean.belt.visible = pa.id === 'bean'; BR.bean.face.visible = hm.id === 'bean'; M.strap.color.set(gg.id === 'bean' ? 0x1f5fbf : 0x111111); }
+const RARITY = { common: 'Common', rare: 'Rare', epic: 'Epic', legendary: 'Legendary' };
+function rarityOf(it){
+  if (it && it.rarity && RARITY[it.rarity]) return RARITY[it.rarity];
+  const p = (it && it.price) || 0;
+  if (p >= 1500) return 'Legendary';
+  if (p >= 700) return 'Epic';
+  if (p >= 250) return 'Rare';
+  return 'Common';
+}
+const OUTFITS = [
+  { id: 'ridge', name: 'Ridge Kit', price: 5500, rarity: 'epic', a: 0x2f5d3a, jersey: 'forest', pants: 'olive', helmet: 'white', goggles: 'clear', desc: 'Forest jersey, olive pants, white helmet.' },
+  { id: 'night', name: 'Night Shift', price: 7000, rarity: 'epic', a: 0x1a1c24, jersey: 'chev', pants: 'black', helmet: 'gcarbon', goggles: 'smoke', desc: 'Black kit with a carbon helmet.' },
+  { id: 'sunset', name: 'Sunset Race', price: 8500, rarity: 'legendary', a: 0xff6a00, jersey: 'pink', pants: 'red', helmet: 'flames', goggles: 'red', desc: 'Pink jersey, red pants, flame helmet.' },
+  { id: 'summit', name: 'Summit Gold', price: 12000, rarity: 'legendary', a: 0xd4a52a, jersey: 'bean', pants: 'bean', helmet: 'gold', goggles: 'gold', desc: 'Gold helmet and the Bean kit.' },
+];
+const outfitOf = LS.get('trailDescent.outfit', {});
+function equippedOutfit(bike){ const id = outfitOf[bike.id]; return OUTFITS.find(o => o.id === id) || null; }
+function outfitOwned(it){ return ownedSkins.has('outfit:' + it.id); }
 let shopOpen = false, shopSel = 0, shopWasPaused = false, shopTab = 0, shopT = 0;
 function applyBike(){ if (BR.noBikeScale) leanG.scale.set(1, 1, 1); else leanG.scale.set(...BIKE.scale); applySkins(); }
-function shopItems(){ const t = SHOP_TABS[shopTab]; return t === 'bikes' ? BIKES : SKINS[t]; }
+function shopItems(){ const t = SHOP_TABS[shopTab]; return t === 'bikes' ? BIKES : t === 'outfit' ? OUTFITS : SKINS[t]; }
 function openShop(){ shopOpen = true; shopWasPaused = S.paused; if (S.state==='riding') S.paused = true; shopTab = 0; shopSel = BIKES.indexOf(BIKE); shopT = 0; renderShop(); $('shop').classList.remove('hidden'); document.body.classList.add('inshop'); }
 function closeShop(){ shopOpen = false; applySkins(); if (NET) NET.sendSkin(); $('shop').classList.add('hidden'); document.body.classList.remove('inshop'); if (S.state==='riding'){ S.paused = shopWasPaused; if (!S.paused) $('overlay').classList.add('hidden'); } S.shopCool = 3; }
 function bar(v){ const p = Math.round(50 + (v-1)*250); return `<span class="sbar"><i style="width:${Math.max(8,Math.min(100,p))}%"></i></span>`; }
@@ -2142,11 +2234,17 @@ function renderShop(){
     return `<div class="bike${i===shopSel?' sel':''}"><img class="bikeThumb" alt="${b.name}" src="${bikeThumb(b)}"><div class="bn"><b>${b.name}</b><small>${b.desc}</small></div>
       <div class="st">Speed ${bar(2-b.drag)} Grip ${bar(b.grip)}<br>Pop ${bar(b.pop)} Stability ${bar(b.stab)}</div>
       <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : b.price ? '$'+b.price.toLocaleString() : 'FREE'}</div></div>`; }).join(''); }
+  else if (t === 'outfit'){ const items = OUTFITS, cur = equippedOutfit(BIKE); applySkins(['outfit', items[shopSel] || items[0]]);
+    $('shopList').innerHTML = `<div class="skinNote">Full outfit · in-game DOLLAHS only · on your <b>${BIKE.name}</b></div>` + items.map((it,i) => { const own = outfitOwned(it), eq = cur && cur.id === it.id;
+      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${hex(it.a)}"></div><div class="bn"><b>${it.name}</b><small>${rarityOf(it)} · ${it.desc}</small></div>
+      <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : '$'+it.price.toLocaleString()}</div></div>`; }).join(''); }
   else { const items = SKINS[t], cur = equippedSkin(BIKE, t); applySkins([t, items[shopSel]]);   // live 3D preview of the highlighted item
     $('shopList').innerHTML = `<div class="skinNote">Cosmetic only · equipped on your <b>${BIKE.name}</b></div>` + items.map((it,i) => { const own = isOwned(t, it), eq = cur === it;
-      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${swatch(it,t)}"></div><div class="bn"><b>${it.name}</b>${it.desc?`<small>${it.desc}</small>`:''}</div>
+      return `<div class="bike skin${i===shopSel?' sel':''}"><div class="sw" style="background:${swatch(it,t)}"></div><div class="bn"><b>${it.name}</b><small>${rarityOf(it)}${it.desc ? ' · ' + it.desc : ''}</small></div>
       <div class="pr">${eq ? 'EQUIPPED' : own ? 'OWNED · equip' : '$'+it.price.toLocaleString()}</div></div>`; }).join(''); }
   $('shopList').querySelector('.sel')?.scrollIntoView({block:'nearest'});
+  $('shopList').querySelectorAll('.bike').forEach((el, i) => { el.onclick = () => { shopSel = i; shopKey('Enter'); }; });
+  $('shopTabs').querySelectorAll('.tab').forEach((el, i) => { el.onclick = () => { shopTab = i; shopSel = 0; renderShop(); }; });
 }
 function shopKey(code){
   const n = shopItems().length;
@@ -2160,8 +2258,12 @@ function shopKey(code){
     if (t === 'bikes'){ const b = BIKES[shopSel];
       if (!owned.has(b.id)){ if (S.score >= b.price){ S.score -= b.price; owned.add(b.id); LS.set('trailDescent.owned', [...owned]); toast(`🛒 Bought the ${b.name}!`); } else { toast(`Not enough DOLLAHS: need $${(b.price-S.score).toLocaleString()} more`); renderShop(); return; } }
       BIKE = b; LS.set('trailDescent.bike', b.id); applyBike(); toast(`🚲 Riding the ${b.name}`); }
+    else if (t === 'outfit'){ const it = OUTFITS[shopSel];
+      if (!outfitOwned(it)){ if (S.score >= it.price){ S.score -= it.price; ownedSkins.add('outfit:' + it.id); LS.set('trailDescent.cosmetics', [...ownedSkins]); toast(`Bought ${it.name}!`); } else { toast(`Not enough DOLLAHS: need $${(it.price-S.score).toLocaleString()} more`); renderShop(); return; } }
+      outfitOf[BIKE.id] = it.id; LS.set('trailDescent.outfit', outfitOf); applySkins(); toast(`${it.name} equipped`); }
     else { const it = SKINS[t][shopSel];
       if (!isOwned(t, it)){ if (S.score >= it.price){ S.score -= it.price; ownedSkins.add(t+':'+it.id); LS.set('trailDescent.cosmetics', [...ownedSkins]); toast(`🛒 Bought ${it.name}!`); } else { toast(`Not enough DOLLAHS: need $${(it.price-S.score).toLocaleString()} more`); renderShop(); return; } }
+      delete outfitOf[BIKE.id]; LS.set('trailDescent.outfit', outfitOf);
       (skinOf[BIKE.id] ||= {})[t] = it.id; LS.set('trailDescent.skins', skinOf); applySkins(); toast(`🎨 ${it.name} equipped on the ${BIKE.name}`); } }
   else if (code==='B'||code==='Escape'||code==='KeyO'||code==='X'||code==='Start'||code==='KeyP') { closeShop(); return; }
   renderShop();
