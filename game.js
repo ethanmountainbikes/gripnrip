@@ -159,7 +159,7 @@ function updateDayNight(){
   const dayAmt = Math.max(0, Math.min(1, (1 - night) * (1 - sunset * 0.9)));
   if (hdrSky && dayAmt > 0.08){
     scene.background = hdrSky;
-    scene.backgroundIntensity = 0.45 + dayAmt * 0.7;
+    scene.backgroundIntensity = 0.35 + dayAmt * 0.42;
     skyDome.visible = dayAmt < 0.55;
   } else {
     if (!scene.background || !scene.background.isColor) scene.background = new THREE.Color(SKY);
@@ -187,11 +187,28 @@ function updateDayNight(){
   window.__day = { t: +t.toFixed(3), night: +night.toFixed(3), sunY: +sunY.toFixed(3), sunset: +sunset.toFixed(3), lamp, rays: sunRays.userData.on || 0, lights: trailLamps.userData.on || 0 };
 }
 let hdrSky = null;
-new RGBELoader().load('tex/kloofendal_48d_partly_cloudy_puresky.hdr', t => {
-  t.mapping = THREE.EquirectangularReflectionMapping;
-  hdrSky = t;
-  window.__hdrSky = true;
-}, undefined, () => { window.__hdrSky = false; });
+function loadHdrSky(attempt = 0){
+  fetch('tex/kloofendal_48d_partly_cloudy_puresky.hdr').then(r => {
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.arrayBuffer();
+  }).then(buf => {
+    const d = new RGBELoader().parse(buf);
+    const t = new THREE.DataTexture(d.data, d.width, d.height, THREE.RGBAFormat, d.type);
+    t.mapping = THREE.EquirectangularReflectionMapping;
+    t.magFilter = THREE.LinearFilter;
+    t.minFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.flipY = true;
+    t.needsUpdate = true;
+    hdrSky = t;
+    window.__hdrSky = true;
+    try { updateDayNight(); } catch {}
+  }).catch(err => {
+    if (attempt < 2){ setTimeout(() => loadHdrSky(attempt + 1), 300); return; }
+    window.__hdrSky = false; window.__hdrSkyErr = String(err);
+  });
+}
+setTimeout(() => loadHdrSky(0), 60);
 let waterMesh = null;
 const LOW_GFX = (SETTINGS.gfx || 'low') === 'low';
 const trailLamps = (() => {

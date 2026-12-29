@@ -37,6 +37,8 @@ export function createTouch(onPress){
   style.textContent = `
     #touchPad{position:fixed;inset:0;z-index:35;pointer-events:none;user-select:none;-webkit-user-select:none}
     body:not(.touch-ui) #touchPad, body.touch-hide #touchPad{display:none!important}
+    body.touch-ui #speedo{right:142px!important;bottom:10px!important;transform:scale(.82);transform-origin:bottom right}
+    body.touch-ui #airHud, body.touch-ui #airtime{left:142px!important;bottom:12px!important}
     #touchPad .ttop{pointer-events:auto;position:absolute;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;flex-wrap:nowrap}
     #touchPad .tpill{min-width:54px;min-height:36px;padding:0 10px;border:1px solid rgba(243,233,210,.32);border-radius:999px;background:rgba(16,20,16,.72);color:#f3e9d2;font:700 13px "Barlow Condensed",sans-serif;letter-spacing:.04em;touch-action:none}
     #touchPad .tpill.on{background:rgba(255,176,32,.9);color:#141814}
