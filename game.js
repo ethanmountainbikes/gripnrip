@@ -54,6 +54,9 @@ let seed = 7; const rnd = () => (seed = (seed*16807) % 2147483647) / 2147483647;
 const SETTINGS = Object.assign({gfx:'low', tod:'noon', fpsOn:false, fpsCap:60, invertY:false, invertX:false, volume:0.8, ambience:0.45, droneSpeed:12, droneTilt:12, droneDist:8, droneHeight:4, droneFly:'follow'}, LS.get('trailDescent.settings', {}));
 const FPS_OPTS = [30, 60, 90, 120, 144, 165, 0];
 if (!FPS_OPTS.includes(SETTINGS.fpsCap)) SETTINGS.fpsCap = 60;
+const MBLUR_OPTS = ['off', 'low', 'medium', 'strong'];
+const defaultMblur = gfx => (gfx === 'high' || gfx === 'max') ? 'medium' : 'off';
+if (!MBLUR_OPTS.includes(SETTINGS.mblur)) SETTINGS.mblur = defaultMblur(SETTINGS.gfx || 'low');
 if (typeof SETTINGS.ambience !== 'number') SETTINGS.ambience = SETTINGS.musicOn === false ? 0 : (typeof SETTINGS.musicVol === 'number' ? SETTINGS.musicVol : 0.45);
 function fpsCap(){ return FPS_OPTS.includes(SETTINGS.fpsCap) ? SETTINGS.fpsCap : 60; }
 SETTINGS.binds = loadBinds(SETTINGS.binds);
@@ -889,6 +892,7 @@ function emoteFrame(dt, inp){
   window.__emote = { wheel: !!emoteWheel, tHold: +tHold.toFixed(2), can: !!can };
 }
 function onPress(code){
+  if (setupOpen){ setupKey(code); return; }
   if (nameDlg){ nameDlg.key(code); return; }
   if (padWiz.open){ padWiz.key(code); return; }
   if (editorApi && editorApi.isOpen()){
@@ -1540,7 +1544,7 @@ function frame(){
   updateSfx({riding: S.state==='riding' && !S.paused, speed:S.speed||0, air:!!S.air && S.crashT<=0, lift:!!S.lift, sliding:!!S.sliding, brake:inp.brake||0, crank:BR.crank(), coasting: (DRV.cadence||0) < 1 && !S.air && (S.speed||0) > 1.5, surface: S.rockT > 0 ? 'rock' : isDirt(S.x,S.z) ? 'dirt' : 'grass', trees: nearTrees(S.x, S.z).length, water: terrainH(S.x, S.z) < 18});
   windU.value += dt; grassField.update(); LOBBYV.update(dt, S);
   if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !editor.open && !setupOn); }
-  if (menu.open) menuFrame(dt, inp);
+  if (setupOpen){ setupStickT -= dt; const sy = inp.lsy || 0, sx = inp.lsx || 0; if (Math.abs(sy) > 0.6 && setupStickT <= 0){ setupKey(sy > 0 ? 'DD' : 'DU'); setupStickT = 0.22; } else if (Math.abs(sx) > 0.65 && setupStickT <= 0){ setupKey(sx > 0 ? 'DR' : 'DL'); setupStickT = 0.24; } else if (Math.abs(sy) < 0.3 && Math.abs(sx) < 0.3) setupStickT = 0; } else if (menu.open) menuFrame(dt, inp);
   const flyF = S.state === 'menu' ? flyover(dt) : null, fX = flyF ? flyF[0] : S.x, fZ = flyF ? flyF[1] : S.z;
   animateLifts(dt); updateChunks(fX, fZ); farU.value.set(fX, fZ, coveredR);
   // pose bike. A bail poses the loose rider and the tumbling bike instead of the riding IK.
@@ -1667,7 +1671,17 @@ function frame(){
   if (NET) NET.update(dt);
   const cap = fpsCap(), nowMs = performance.now(), minMs = cap > 0 ? 1000 / cap : 0;
   if (!(cap > 0) || !presentAt || nowMs - presentAt >= minMs - 1.5){ presentAt = nowMs; window.__presents = (window.__presents || 0) + 1; (window.__presentAt ||= []).push(nowMs); if (window.__presentAt.length > 40) window.__presentAt.shift();
-    if (GFX) GFX.render(dt); else if (composer) composer.render(); else renderer.render(scene, camera); }
+    stepDynamicRefl(dt);
+    if (GFX){ GFX.render(dt); const sbEl = document.getElementById('speedBlur'); if (sbEl) sbEl.style.opacity = '0'; }
+    else {
+      if (composer) composer.render(); else renderer.render(scene, camera);
+      const sbEl = document.getElementById('speedBlur');
+      if (sbEl){
+        const mbScale = ({ off: 0, low: 0.35, medium: 0.65, strong: 1.0 })[SETTINGS.mblur || 'off'] || 0;
+        const spdAmt = Math.max(0, Math.min(1, ((S.speed || 0) * 3.6 - 18) / 48));
+        sbEl.style.opacity = (mbScale > 0 && S.state === 'riding' && !S.paused) ? (mbScale * spdAmt).toFixed(3) : '0';
+      }
+    } }
   fpsMeter(dt);
   // HUD
   const kmh = S.speed*3.6; S.maxKmh = Math.max(S.maxKmh, kmh);
@@ -1873,6 +1887,7 @@ const PAGES = {
   settings: () => ({title:'SETTINGS', items:[
     {label:'Cloud Save', value:CLOUD ? ({synced:'SYNCED', offline:'OFFLINE', idle:'…'})[CLOUD.st.status] || '' : 'OFF', sub:'Your save code, restore on another browser', act:() => go('cloud')},
     {label:'Graphics', value:(SETTINGS.gfx||'low').toUpperCase(), sub:'Low = classic look · Medium / High / Max = HDR sky, PBR textures, shadows, post FX, more detail (reloads)', adj:d => setGfx(d), act:() => setGfx(1, true)},
+    {label:'Motion blur', value:(SETTINGS.mblur||'off').toUpperCase(), sub:'Speed blur around edges (clear center) · Off / Low / Medium / Strong', adj:d => { const i = Math.max(0, MBLUR_OPTS.indexOf(SETTINGS.mblur || 'off')); SETTINGS.mblur = MBLUR_OPTS[(i + d + MBLUR_OPTS.length) % MBLUR_OPTS.length]; saveSettings(); }, act:() => { const i = Math.max(0, MBLUR_OPTS.indexOf(SETTINGS.mblur || 'off')); SETTINGS.mblur = MBLUR_OPTS[(i + 1) % MBLUR_OPTS.length]; saveSettings(); }},
     {label:'FPS counter', value:ON(SETTINGS.fpsOn), adj:() => { SETTINGS.fpsOn = !SETTINGS.fpsOn; saveSettings(); }, act:() => { SETTINGS.fpsOn = !SETTINGS.fpsOn; saveSettings(); }},
     {label:'Frame rate', value:SETTINGS.fpsCap ? SETTINGS.fpsCap + ' FPS' : 'UNLIMITED', sub:'Caps how often the picture is drawn. The bike physics stay on a fixed step.', adj:d => { const i = Math.max(0, FPS_OPTS.indexOf(SETTINGS.fpsCap)); SETTINGS.fpsCap = FPS_OPTS[(i + d + FPS_OPTS.length) % FPS_OPTS.length]; saveSettings(); }, act:() => { const i = Math.max(0, FPS_OPTS.indexOf(SETTINGS.fpsCap)); SETTINGS.fpsCap = FPS_OPTS[(i + 1) % FPS_OPTS.length]; saveSettings(); }},
     {label:'Time of day', value:'LIVE CYCLE', sub:'A full day and night every 10 minutes. Kept on this device.', adj:() => {}, act:() => toast('Day and night cycle every 10 minutes')},
@@ -1950,6 +1965,109 @@ function go(page){ menu.stack.push([menu.page, menu.sel]); menu.page = page; men
 function back(){ if (!menu.stack.length){ if (menu.page === 'pause') togglePause(); return; } [menu.page, menu.sel] = menu.stack.pop(); renderMenu(); }
 function switchWorld(){ LS.set('trailDescent.world', RAMP ? 'mountain' : 'rampage'); $('loading').classList.remove('done'); $('loading').textContent = RAMP ? 'LOADING THE MOUNTAIN…' : 'LOADING RAMPAGE…'; setTimeout(() => location.reload(), 50); }
 function startRide(){ closeMenu(); resetGame(); }
+
+// ---------- First-time setup screen (skippable, shown once, keyboard / controller / touch) ----------
+const SETUP_KEY = 'trailDescent.setupDone';
+let setupOpen = false, setupRow = 0, setupTouchedBlur = false, setupStickT = 0;
+const setupDraft = { gfx: SETTINGS.gfx || 'low', mblur: SETTINGS.mblur || defaultMblur(SETTINGS.gfx || 'low'), volume: SETTINGS.volume ?? 0.8, ambience: SETTINGS.ambience ?? 0.45 };
+const GFX_LIST = ['low', 'medium', 'high', 'max'];
+
+function renderSetup(){
+  const el = document.getElementById('setupScreen');
+  if (!el) return;
+  el.querySelectorAll('.setupRow').forEach((r, i) => r.classList.toggle('sel', i === setupRow));
+  el.querySelectorAll('.setupPills[data-key="gfx"] button').forEach(b => b.classList.toggle('on', b.dataset.val === setupDraft.gfx));
+  el.querySelectorAll('.setupPills[data-key="mblur"] button').forEach(b => b.classList.toggle('on', b.dataset.val === setupDraft.mblur));
+  const sfxIn = document.getElementById('setupSfx'), musIn = document.getElementById('setupMusic');
+  if (sfxIn){ sfxIn.value = String(Math.round(setupDraft.volume * 100)); document.getElementById('setupSfxVal').textContent = Math.round(setupDraft.volume * 100) + '%'; }
+  if (musIn){ musIn.value = String(Math.round(setupDraft.ambience * 100)); document.getElementById('setupMusicVal').textContent = Math.round(setupDraft.ambience * 100) + '%'; }
+}
+
+function openSetup(){
+  const el = document.getElementById('setupScreen');
+  if (!el) return;
+  setupDraft.gfx = SETTINGS.gfx || 'low';
+  setupDraft.mblur = SETTINGS.mblur || defaultMblur(setupDraft.gfx);
+  setupDraft.volume = SETTINGS.volume ?? 0.8;
+  setupDraft.ambience = SETTINGS.ambience ?? 0.45;
+  setupRow = 0; setupTouchedBlur = false; setupOpen = true;
+  el.classList.remove('hidden');
+  renderSetup();
+}
+
+function finishSetup(save){
+  const el = document.getElementById('setupScreen');
+  setupOpen = false;
+  if (el) el.classList.add('hidden');
+  LS.set(SETUP_KEY, true);
+  if (!save) return;
+  const oldGfx = SETTINGS.gfx || 'low';
+  SETTINGS.gfx = setupDraft.gfx;
+  SETTINGS.mblur = setupDraft.mblur;
+  SETTINGS.volume = setupDraft.volume;
+  SETTINGS.ambience = setupDraft.ambience;
+  SETTINGS.musicVol = setupDraft.ambience;
+  saveSettings();
+  setSfxVolume(SETTINGS.volume);
+  setAmbience(SETTINGS.ambience);
+  if (SETTINGS.gfx !== oldGfx){
+    $('loading').classList.remove('done');
+    $('loading').textContent = 'APPLYING GRAPHICS…';
+    setTimeout(() => location.reload(), 60);
+  }
+}
+
+function setupAdjust(d){
+  if (setupRow === 0){
+    const i = Math.max(0, GFX_LIST.indexOf(setupDraft.gfx));
+    setupDraft.gfx = GFX_LIST[(i + d + GFX_LIST.length) % GFX_LIST.length];
+    if (!setupTouchedBlur) setupDraft.mblur = defaultMblur(setupDraft.gfx);
+  } else if (setupRow === 1){
+    const i = Math.max(0, MBLUR_OPTS.indexOf(setupDraft.mblur));
+    setupDraft.mblur = MBLUR_OPTS[(i + d + MBLUR_OPTS.length) % MBLUR_OPTS.length];
+    setupTouchedBlur = true;
+  } else if (setupRow === 2){
+    setupDraft.volume = Math.max(0, Math.min(1, Math.round((setupDraft.volume + d * 0.1) * 10) / 10));
+    setSfxVolume(setupDraft.volume);
+  } else if (setupRow === 3){
+    setupDraft.ambience = Math.max(0, Math.min(1, Math.round((setupDraft.ambience + d * 0.1) * 10) / 10));
+    setAmbience(setupDraft.ambience);
+  }
+  renderSetup();
+}
+
+function setupKey(code){
+  if (['DU','ArrowUp','KeyW'].includes(code)){ setupRow = (setupRow + 3) % 4; renderSetup(); return true; }
+  if (['DD','ArrowDown','KeyS'].includes(code)){ setupRow = (setupRow + 1) % 4; renderSetup(); return true; }
+  if (['DL','ArrowLeft','KeyA'].includes(code)){ setupAdjust(-1); return true; }
+  if (['DR','ArrowRight','KeyD'].includes(code)){ setupAdjust(1); return true; }
+  if (['A','Enter','Space'].includes(code)){ finishSetup(true); return true; }
+  if (['B','Escape','Backspace'].includes(code)){ finishSetup(false); return true; }
+  return true;
+}
+
+{
+  const el = document.getElementById('setupScreen');
+  if (el){
+    el.querySelectorAll('.setupPills[data-key="gfx"] button').forEach(b => b.onclick = () => {
+      setupRow = 0; setupDraft.gfx = b.dataset.val;
+      if (!setupTouchedBlur) setupDraft.mblur = defaultMblur(setupDraft.gfx);
+      renderSetup();
+    });
+    el.querySelectorAll('.setupPills[data-key="mblur"] button').forEach(b => b.onclick = () => {
+      setupRow = 1; setupDraft.mblur = b.dataset.val; setupTouchedBlur = true;
+      renderSetup();
+    });
+    const sfxIn = document.getElementById('setupSfx'), musIn = document.getElementById('setupMusic');
+    if (sfxIn) sfxIn.oninput = () => { setupRow = 2; setupDraft.volume = Number(sfxIn.value) / 100; setSfxVolume(setupDraft.volume); renderSetup(); };
+    if (musIn) musIn.oninput = () => { setupRow = 3; setupDraft.ambience = Number(musIn.value) / 100; setAmbience(setupDraft.ambience); renderSetup(); };
+    const skipBtn = document.getElementById('setupSkip'), startBtn = document.getElementById('setupStart');
+    if (skipBtn) skipBtn.onclick = () => finishSetup(false);
+    if (startBtn) startBtn.onclick = () => finishSetup(true);
+  }
+}
+window.__setup = { open: openSetup, finish: finishSetup, isOpen: () => setupOpen };
+
 function toMainMenu(){ S.paused = false; S.state = 'menu'; S.run = null; S.lift = null; myChair.visible = false; $('liftRide').style.display = 'none'; camInit = false; openMenu('main'); $('loading').classList.add('done'); }
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const PAD_CODES = new Set(['A','B','X','Y','Start','Back','LB','RB','LS','RS','DU','DD','DL','DR','LT','RT']);
@@ -2112,9 +2230,9 @@ const mySkin = () => [Math.max(0, BIKES.indexOf(BIKE)), ...SKIN_CATS.map(c => Ma
 function skinRider(BR, BIKE, g){ const M = BR.M;
   const p = g('paint'); setSkin(M.frame, p, BIKE.color); M.frame.roughness = p.r ?? 0.4; M.frame.metalness = p.m ?? 0.3;
   if (p.env && !chromeEnv){ const pm = new THREE.PMREMGenerator(renderer); chromeEnv = pm.fromScene(new RoomEnvironment(), 0.04).texture; }
-  M.frame.envMap = p.env ? chromeEnv : null; M.frame.needsUpdate = true;
+  M.frame.envMap = p.env ? chromeEnv : (typeof reflRT !== 'undefined' && reflRT ? reflRT.texture : null); M.frame.envMapIntensity = p.env ? 1.2 : (typeof reflRT !== 'undefined' && reflRT ? 1.15 : 1); M.frame.needsUpdate = true;
   setSkin(M.jersey, g('jersey')); { const h = g('helmet'); setSkin(M.helmet, h); M.helmet.roughness = h.r ?? 0.6; M.helmet.metalness = h.m ?? 0.1; } M.pants.color.set(g('pants').a);
-  const gg = g('goggles'); M.lens.color.set(gg.a); M.lens.metalness = gg.m ?? 0.9;
+  const gg = g('goggles'); M.lens.color.set(gg.a); M.lens.metalness = gg.m ?? 0.9; if (typeof reflRT !== 'undefined' && reflRT){ M.lens.envMap = reflRT.texture; M.lens.envMapIntensity = 1.6; M.lens.roughness = 0.05; M.lens.needsUpdate = true; }
   const jr = g('jersey'), pa = g('pants'), hm = g('helmet');
   // Skinned rider: the cape plane looks like a flat slab, so the Bean look stays on the jersey colours.
   BR.bean.cape.visible = jr.id === 'bean' && !(BR.model && BR.model.ready);
@@ -2304,8 +2422,56 @@ const SHOP_POS = {x:SHOP.x, z:SHOP.z, yaw:SHOP.yaw};   // placed in world.js >= 
   g.traverse(o => { if (o.isMesh && o.material && o.material.color && o.material.color.getHex() === GLASS){ o.material = new THREE.MeshStandardMaterial({ color: 0x9fd3ef, roughness: 0.08, metalness: 0.72, transparent: true, opacity: 0.72 }); } }); }
 if (!RAMP){
   const wg = new THREE.CircleGeometry(LAKE.r, 28); wg.rotateX(-Math.PI / 2);
-  waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x2a6f8f, roughness: 0.16, metalness: 0.55, transparent: true, opacity: 0.82 }));
+  waterMesh = new THREE.Mesh(wg, new THREE.MeshStandardMaterial({ color: 0x2a6f8f, roughness: 0.12, metalness: 0.65, transparent: true, opacity: 0.84 }));
   waterMesh.position.set(LAKE.x, LAKE.h, LAKE.z); waterMesh.receiveShadow = true; scene.add(waterMesh);
+}
+// Dynamic reflections (High and Max): live CubeCamera reflections on lake, bike paint, and rider goggles
+const HIGH_REFL = SETTINGS.gfx === 'high' || SETTINGS.gfx === 'max';
+let reflRT = null, reflCam = null, reflTimer = 0, reflUpdates = 0;
+if (HIGH_REFL){
+  reflRT = new THREE.WebGLCubeRenderTarget(128, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter });
+  reflCam = new THREE.CubeCamera(0.45, 2400, reflRT);
+  scene.add(reflCam);
+}
+function applyDynamicRefl(){
+  if (!reflRT) return;
+  if (waterMesh && waterMesh.material){
+    waterMesh.material.envMap = reflRT.texture;
+    waterMesh.material.envMapIntensity = 1.45;
+    waterMesh.material.roughness = 0.07;
+    waterMesh.material.metalness = 0.8;
+    waterMesh.material.needsUpdate = true;
+  }
+  if (BR && BR.M){
+    if (BR.M.frame && BR.M.frame.envMap !== chromeEnv){
+      BR.M.frame.envMap = reflRT.texture;
+      BR.M.frame.envMapIntensity = 1.15;
+      BR.M.frame.needsUpdate = true;
+    }
+    if (BR.M.lens){
+      BR.M.lens.envMap = reflRT.texture;
+      BR.M.lens.envMapIntensity = 1.6;
+      BR.M.lens.roughness = 0.05;
+      BR.M.lens.metalness = 0.92;
+      BR.M.lens.needsUpdate = true;
+    }
+  }
+}
+function stepDynamicRefl(dt){
+  if (!reflCam || !reflRT) return;
+  reflTimer -= dt;
+  if (reflTimer > 0 && reflUpdates > 0) return;
+  reflTimer = 0.22;
+  const nearLake = !RAMP && waterMesh && Math.hypot((S.x || 0) - LAKE.x, (S.z || 0) - LAKE.z) < LAKE.r + 70;
+  if (nearLake && S.state === 'menu') reflCam.position.set(LAKE.x, LAKE.h + 1.5, LAKE.z);
+  else reflCam.position.set(S.x || 0, (S.y || 0) + 1.15, S.z || 0);
+  const wasVis = bikeGroup.visible;
+  bikeGroup.visible = false;
+  reflCam.update(renderer, scene);
+  bikeGroup.visible = wasVis;
+  reflUpdates++;
+  applyDynamicRefl();
+  window.__refl = { on: true, targets: ['lake', 'paint', 'goggles'], updates: reflUpdates };
 }
 const editorDirtGroup = new THREE.Group(); editorDirtGroup.name = 'editorDirt'; scene.add(editorDirtGroup);
 function rebuildEditorMeshes(){
@@ -2578,4 +2744,5 @@ window.__gfxLevel = SETTINGS.gfx;
 window.__dayState = dayState; window.__setTod = v => { window.__todForce = v; updateDayNight(); };
 window.__rebuildEditor = () => { rebuildEditorGround(); rebuildEditorMeshes(); };
 renderHelp(); refreshPadHints();
+if (!LS.get(SETUP_KEY, false)) openSetup();
 frame(); window.__frame = frame; window.__renderer = renderer; window.__shop = { open: openShop, key: shopKey, close: closeShop };

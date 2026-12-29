@@ -73,5 +73,52 @@
 <div id="wpMarkers"></div>
 <div id="bigmapWrap" class="hidden"><canvas id="bigmap"></canvas></div>
 <script type="module" src="game.js"></script>
+
+<div id="speedBlur" aria-hidden="true"></div>
+<div id="setupScreen" class="hidden" role="dialog" aria-label="First-time setup">
+  <div class="setupCard">
+    <h2>WELCOME TO GRIP 'N RIP</h2>
+    <p class="setupSub">Quick first-time setup — you can change these anytime in Settings.</p>
+    <div class="setupRows">
+      <div class="setupRow" data-row="0">
+        <div class="setupLbl"><b>Graphics quality</b><small>High / Max adds shadows, AO &amp; reflections</small></div>
+        <div class="setupPills" data-key="gfx">
+          <button type="button" data-val="low">Low</button>
+          <button type="button" data-val="medium">Medium</button>
+          <button type="button" data-val="high">High</button>
+          <button type="button" data-val="max">Max</button>
+        </div>
+      </div>
+      <div class="setupRow" data-row="1">
+        <div class="setupLbl"><b>Motion blur</b><small>Speed blur around edges (clear center)</small></div>
+        <div class="setupPills" data-key="mblur">
+          <button type="button" data-val="off">Off</button>
+          <button type="button" data-val="low">Low</button>
+          <button type="button" data-val="medium">Medium</button>
+          <button type="button" data-val="strong">Strong</button>
+        </div>
+      </div>
+      <div class="setupRow" data-row="2">
+        <div class="setupLbl"><b>Sound volume</b><small>Bike, tires, landings &amp; crashes</small></div>
+        <div class="setupSlider">
+          <input type="range" id="setupSfx" min="0" max="100" step="10" value="80">
+          <span id="setupSfxVal">80%</span>
+        </div>
+      </div>
+      <div class="setupRow" data-row="3">
+        <div class="setupLbl"><b>Music &amp; ambience</b><small>Nature &amp; trail audio</small></div>
+        <div class="setupSlider">
+          <input type="range" id="setupMusic" min="0" max="100" step="10" value="45">
+          <span id="setupMusicVal">45%</span>
+        </div>
+      </div>
+    </div>
+    <div class="setupActions">
+      <button type="button" id="setupSkip" class="setupBtn sec">Skip</button>
+      <button type="button" id="setupStart" class="setupBtn pri">Start Playing</button>
+    </div>
+    <div class="setupHint">Arrows / D-pad / Stick: choose &amp; adjust · Enter / A: start · Esc / B: skip · Touch: tap or drag</div>
+  </div>
+</div>
 </body>
 </html>

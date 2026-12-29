@@ -206,14 +206,15 @@ export const trails = TRAIL_DEFS.map((def, id) => {
 export const features = [];
 const KL = 5.5, KH = 1.5, KW = 2.3;   // original wooden kicker
 import { JUMP_SPEEDS, MEGA_LIP, MEGA_FIX } from './jumpspeeds.js';
+const lipExp = (H, L, base = 1.6) => Math.min(2.15, Math.max(base, 0.66 * L / Math.max(H, 0.35)));
 const PROF = {
-  kicker: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.pow(t/L,1.7) : 0, wood:true}),
-  table:  (H,L1,deck,L3) => ({L:L1+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+deck ? H-0.15 : t<=L1+deck+L3 ? (H-0.15)*0.5*(1+Math.cos(Math.PI*(t-L1-deck)/L3)) : 0}),
-  double: (H,L1,gap,L3) => { const back = 1.6; return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? (H-0.2)*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? (H-0.2)*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
+  kicker: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.pow(t/L,lipExp(H,L,1.7)) : 0, wood:true}),
+  table:  (H,L1,deck,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+deck ? H-0.15 : t<=L1+deck+L3 ? (H-0.15)*0.5*(1+Math.cos(Math.PI*(t-L1-deck)/L3)) : 0}; },
+  double: (H,L1,gap,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? (H-0.2)*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? (H-0.2)*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
   // gap jump: takeoff and landing are both built up, so coming up short drops you into the real hole between them
-  gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25; return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
-  stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6; return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
-  stepdown: (H,L1,gap,H2,L3) => ({L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.6) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}),
+  gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
+  stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
+  stepdown: (H,L1,gap,H2,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}; },
   berm:   (H,L,side,hw) => ({L, p: (t,us) => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)*smooth(1.0, hw, side*us) : 0}),
   roller: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)**2 : 0}),
   rocks:  (H,L,n) => ({L, rock:true, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*n*t/L)**2 * (0.7+0.3*Math.sin(t*2.3)) : 0}),
@@ -922,9 +923,10 @@ function featHq(x, z, withRocks){
   const fs = featGrid.get(key(Math.floor(x/CELL), Math.floor(z/CELL))) || []; let h = 0;
   for (const f of fs){ if (x<f.minx||x>f.maxx||z<f.minz||z>f.maxz) continue;
     const rx = x-f.x, rz = z-f.z, t = rx*f.dx + rz*f.dz, us = rx*f.dz - rz*f.dx, u = Math.abs(us);
-    if (t < 0 || t > f.L || u > f.hw + (f.wood ? 0 : 1.2)) continue;
+    const edge = f.wood ? 0 : (LAND_KIND.has(f.kind) ? 0.55 : 1.2);
+    if (t < 0 || t > f.L || u > f.hw + edge) continue;
     if (f.boulders){ if (!withRocks) continue; for (const b of f.boulders){ if (b.big) continue; const v = rockTop(b, x, z); if (v > h) h = v; } continue; }
-    let v = f.p(t, us); if (!f.wood && u > f.hw) v *= 0.5*(1+Math.cos(Math.PI*(u-f.hw)/1.2));   // dirt jumps have rounded sides
+    let v = f.p(t, us); if (edge > 0 && u > f.hw) v *= 0.5*(1+Math.cos(Math.PI*(u-f.hw)/edge));   // crisp edges on jumps, softer on berms/rollers
     if (v > h) h = v; }
   if (editorOn) h = Math.max(h, editorHeight(x, z));
   return h;

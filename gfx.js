@@ -139,7 +139,7 @@ export function initGfx(o){
         const mat3 O = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602)); c *= uExp/0.6; return clamp(O*rrt(I*c), 0.0, 1.0); }
       vec3 srgb(vec3 c){ return mix(pow(c, vec3(1.0/2.4))*1.055 - 0.055, c*12.92, vec3(lessThanEqual(c, vec3(0.0031308)))); }
       void main(){ vec2 d = vUv - 0.5; vec3 c = texture2D(tDiffuse, vUv).rgb;
-        if (uBlur > 0.001){ vec3 a = c; for (int i = 1; i < 5; i++){ float k = float(i)/5.0; a += texture2D(tDiffuse, vUv - d*uBlur*k*smoothstep(0.08, 0.5, length(d))).rgb; } c = a/5.0; }
+        if (uBlur > 0.001){ float mask = smoothstep(0.18, 0.56, length(d)); if (mask > 0.001){ vec3 a = c; for (int i = 1; i <= 7; i++){ float k = float(i)/7.0; a += texture2D(tDiffuse, vUv - d*uBlur*k*mask).rgb; } c = a/8.0; } }
         if (uAmt > 0.002){ float j = fract(52.9829189*fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
           vec2 dl = (vUv - uSun)/24.0*0.9; vec2 uv = vUv - dl*j; float acc = 0.0, dec = 1.0;
           for (int i = 0; i < 24; i++){ uv -= dl; vec3 s = texture2D(tDiffuse, clamp(uv, 0.0, 1.0)).rgb; acc += smoothstep(0.85, 2.2, dot(s, vec3(0.3, 0.59, 0.11)))*dec; dec *= 0.93; }
@@ -174,7 +174,11 @@ export function initGfx(o){
     const day = window.__day;
     sky.visible = !(day && day.night < 0.4 && day.sunset < 0.45 && window.__hdrSky);
     if (bokeh){ const cm = o.getCam(), cine = feat.dof && cm >= 5 && S.state === 'riding' && !S.lift; bokeh.enabled = cine; if (cine){ v.set(S.x, S.y + 0.9, S.z); bokeh.uniforms.focus.value = camera.position.distanceTo(v); } }
-    fin.uniforms.uBlur.value = (P.mblur && g.mb && feat.mb) ? Math.max(0, Math.min(0.02, ((S.speed || 0)*3.6 - 40)/1800)) : 0;
+    const mbMode = (window.__settings && window.__settings.mblur) || (P.mblur ? 'medium' : 'off');
+    const mbScale = ({ off: 0, low: 0.015, medium: 0.032, strong: 0.056 })[mbMode] || 0;
+    const spdKmh = (S.speed || 0) * 3.6;
+    const spdAmt = Math.max(0, Math.min(1, (spdKmh - 18) / 48));
+    fin.uniforms.uBlur.value = (mbScale > 0 && feat.mb && S.state === 'riding' && !S.paused) ? mbScale * spdAmt : 0;
     fin.uniforms.uExp.value = renderer.toneMappingExposure;
     SC.update(dt, proxy); if (!(P.godrays && g.gr && feat.gr)) fin.uniforms.uAmt.value = 0;
     if (feat.shadows && fno % g.shEvery === 0) sun.shadow.needsUpdate = true;

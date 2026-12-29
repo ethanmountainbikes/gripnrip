@@ -190,3 +190,33 @@ body.inshop #shop{left:auto;right:3vw;transform:translateY(-50%);width:min(500px
 .rar-epic{background:rgba(168,85,247,.28);color:#d8b4fe}
 .rar-legendary{background:rgba(245,180,40,.32);color:#ffe082;border:1px solid rgba(255,215,90,.45)}
 #shopClose{margin-left:auto;padding:5px 12px;border:1px solid rgba(243,233,210,.35);border-radius:6px;background:rgba(243,233,210,.1);color:#f3e9d2;font:700 14px "Barlow Condensed",sans-serif;cursor:pointer}
+
+/* Low-graphics speed motion blur fallback (clear center, radial edge blur) */
+#speedBlur{position:fixed;inset:0;pointer-events:none;z-index:8;opacity:0;transition:opacity 80ms linear;
+  background:radial-gradient(circle at 50% 50%, rgba(255,255,255,0) 42%, rgba(20,24,20,0.22) 78%, rgba(12,16,12,0.48) 100%);
+  backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);
+  mask-image:radial-gradient(circle at 50% 50%, transparent 38%, black 88%);
+  -webkit-mask-image:radial-gradient(circle at 50% 50%, transparent 38%, black 88%)}
+
+/* First-time setup screen */
+#setupScreen{position:fixed;inset:0;z-index:65;display:flex;align-items:center;justify-content:center;background:rgba(10,14,12,.76);backdrop-filter:blur(6px);padding:12px}
+#setupScreen.hidden{display:none}
+.setupCard{width:min(560px,94vw);max-height:92vh;overflow-y:auto;background:rgba(20,25,21,.96);border:1.5px solid rgba(243,233,210,.28);border-radius:14px;padding:18px 20px;color:#f3e9d2;box-shadow:0 16px 48px rgba(0,0,0,.55)}
+.setupCard h2{margin:0 0 4px;font:800 28px "Barlow Condensed",sans-serif;letter-spacing:.04em;color:#ffb838}
+.setupSub{margin:0 0 14px;font-size:13px;color:rgba(243,233,210,.78)}
+.setupRows{display:flex;flex-direction:column;gap:10px}
+.setupRow{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.04);border:1.5px solid transparent}
+.setupRow.sel{border-color:#ffb838;background:rgba(255,184,56,.1)}
+.setupLbl b{display:block;font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.03em}
+.setupLbl small{display:block;font-size:12px;color:rgba(243,233,210,.65)}
+.setupPills{display:flex;gap:6px;flex-wrap:wrap}
+.setupPills button{min-height:36px;padding:0 11px;border-radius:8px;border:1px solid rgba(243,233,210,.3);background:rgba(255,255,255,.06);color:#f3e9d2;font:700 14px "Barlow Condensed",sans-serif;cursor:pointer}
+.setupPills button.on{background:#ffb838;color:#141814;border-color:#ffd77a}
+.setupSlider{display:flex;align-items:center;gap:10px;min-width:190px}
+.setupSlider input[type=range]{flex:1;accent-color:#ffb838;height:28px;cursor:pointer}
+.setupSlider span{min-width:42px;text-align:right;font:700 15px "Barlow Condensed",sans-serif}
+.setupActions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.setupBtn{min-height:42px;padding:0 18px;border-radius:9px;font:700 17px "Barlow Condensed",sans-serif;letter-spacing:.04em;cursor:pointer;border:1.5px solid transparent}
+.setupBtn.pri{background:#ffb838;color:#141814;border-color:#ffd77a}
+.setupBtn.sec{background:rgba(255,255,255,.08);color:#f3e9d2;border-color:rgba(243,233,210,.3)}
+.setupHint{margin-top:10px;font-size:11px;color:rgba(243,233,210,.55);text-align:center}
