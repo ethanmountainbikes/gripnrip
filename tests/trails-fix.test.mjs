@@ -110,7 +110,7 @@ if (which === 'mountain'){
   assert.equal(bumpy, 0, 'berm ripple ' + worst.toFixed(3) + ' m');
 }
 
-const KNOWN = { mountain: 6, rampage: 3 };
+const KNOWN = { mountain: 4, rampage: 3 };
 const lifts = liftLayoutProblems();
 assert.equal(lifts.length, KNOWN[which], lifts.join(' | '));
 

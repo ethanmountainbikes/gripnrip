@@ -27,6 +27,19 @@ export const CATS = {
   park:   {per:'g',     asc:false, scale:1},      // dirt jump park best line score
 };
 const RUN_START = 18, RUN_END = 8;   // a run starts within 18 m of the top and finishes 8 m before the end (as in game.js)
+// NOT DEPLOYED. Layout boards keep old times on the plain trail index. A matching layout tag stores
+// t = trailIndex + 64 * slot, so a reshaped trail opens a fresh board. David must approve a worker deploy.
+const LAYOUT_RE = /^[0-9a-z]{4,8}$/;
+export function layoutSlot(layout) {
+  if (typeof layout !== 'string' || !LAYOUT_RE.test(layout)) return 0;
+  let h = 2166136261;
+  for (let i = 0; i < layout.length; i++) h = Math.imul(h ^ layout.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 40) + 1;
+}
+export function boardTrail(trail, layout) {
+  const slot = layoutSlot(layout);
+  return slot ? trail + 64 * slot : trail;
+}
 const SETTINGS_KEYS = { tod: ['morning','noon','golden'], quality: ['low','med','high'], invertY: 'b', invertX: 'b', volume: 'n', musicVol: 'n', ambience: 'n', fpsCap: 'fps' };
 
 const json = (o, s = 200) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' } });
@@ -144,13 +157,11 @@ export class Store {
         const marks = [RUN_START, ...tr.cps, tr.len - RUN_END], times = [0, ...cps, time];
         for (let i = 1; i < marks.length; i++) { const dt = times[i] - times[i - 1], need = Math.max(0, marks[i] - marks[i - 1]) / MAX_SPEED;
           if (!(dt > 0) || dt + 0.05 < need) return json({ error: 'implausible time', rejected: true, split: i, min: +need.toFixed(2) }, 422); }
-        // NOT DEPLOYED. The live worker ignores body.layout and stores t as the trail index, so old times stay on that board.
-        // To reset a changed trail: when body.layout matches /^[0-9a-z]{4,8}$/, store and read
-        // t = trailIndex + 64 * ((layoutHash % 40) + 1), and raise int(body.trail, 0, 63) in /lb/get to that range.
-        // Plain trail indexes keep the old rows. The client already sends layout and versions the local PB key.
-        const name = cleanSave(JSON.parse(row.data)).name, improved = this.put('time', w, body.trail, h, name, Math.round(time * 1000));
-        let comboImproved = false; if (int(body.combo, 1, 1e7) && body.combo <= time * PTS_PER_S + 500) comboImproved = this.put('combo', w, body.trail, h, name, body.combo);
-        return json({ ok: true, improved, comboImproved, ...this.board('time', w, body.trail, h) }); }
+        // Prepared, not deployed. Live worker still keys the board on the plain trail index.
+        const boardT = boardTrail(body.trail, body.layout);
+        const name = cleanSave(JSON.parse(row.data)).name, improved = this.put('time', w, boardT, h, name, Math.round(time * 1000));
+        let comboImproved = false; if (int(body.combo, 1, 1e7) && body.combo <= time * PTS_PER_S + 500) comboImproved = this.put('combo', w, boardT, h, name, body.combo);
+        return json({ ok: true, improved, comboImproved, layout: body.layout || null, ...this.board('time', w, boardT, h) }); }
       case '/lb/stat': {   // single-jump / session stats, each checked against the physics caps
         if (!h || !row) return json({ error: 'nosave' }, 400);
         if (!this.limit('st:' + h, 30)) return json({ error: 'slow down' }, 429);
@@ -169,7 +180,10 @@ export class Store {
         const improved = this.put(c, 2, 0, h, name, iv);
         return json({ ok: true, improved, ...this.board(c, 2, 0, h) }); }
       case '/lb/get': {
-        const c = CATS[body.cat] ? body.cat : 'time', C = CATS[c], w = C.per === 'g' ? 2 : body.world === 1 ? 1 : 0, t = C.per === 'trail' && int(body.trail, 0, 63) ? body.trail : 0;
+        const c = CATS[body.cat] ? body.cat : 'time', C = CATS[c], w = C.per === 'g' ? 2 : body.world === 1 ? 1 : 0;
+        const rawT = C.per === 'trail' && int(body.trail, 0, 63) ? body.trail : 0;
+        const t = C.per === 'trail' ? boardTrail(rawT, body.layout) : 0;
+        if (C.per === 'trail' && !(t >= 0 && t < 64 * 41)) return json({ error: 'unknown trail' }, 400);
         if (!this.limit('lbget:' + ip, 90)) return json({ error: 'slow down' }, 429);
         return json({ ok: true, cat: c, ...this.board(c, w, t, h) }); }
       case '/name/get': return this.nameGet(h);

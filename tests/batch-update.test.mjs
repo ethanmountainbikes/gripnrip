@@ -30,5 +30,5 @@ clearEditorLevel();
 
 const landed = features.filter(f => f.landed);
 assert.ok(landed.length > 20, 'landings were shaped');
-assert.equal(liftLayoutProblems().length, 6);
+assert.equal(liftLayoutProblems().length, 4);
 console.log('batch-update.test ok', { landed: landed.length, meadow: meadow.length, pine: pine.length, desert: desert.length });

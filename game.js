@@ -2651,7 +2651,8 @@ function boardHtml(r, C){ const rows = r.top.map(e => `<tr class="${e.me ? 'me' 
   const mine = r.me ? `<p class="lbMe">You: <b>#${r.me.rank}</b> of ${r.total} · ${C.fmt(r.me.v)}</p>` : `<p class="lbMe">${r.total ? r.total + ' riders ranked' : 'No times yet'} · you're not on this board yet</p>`;
   return `<table class="lbT">${rows || '<tr><td colspan=3>Be the first!</td></tr>'}</table>${mine}`; }
 async function lbLoad(){ const C = LB_CATS[LBV.cat], seq = ++LBV.seq; LBV.res = undefined; if (menu.open && menu.page === 'boards') renderMenu();
-  const r = CLOUD ? await CLOUD.board(C.id, RAMP ? 1 : 0, LBV.trail) : null; if (seq !== LBV.seq) return; LBV.res = r; if (menu.open && menu.page === 'boards') renderMenu(); }
+  const lay = trails[LBV.trail] ? layoutTag(LBV.trail) : undefined;
+  const r = CLOUD ? await CLOUD.board(C.id, RAMP ? 1 : 0, LBV.trail, lay) : null; if (seq !== LBV.seq) return; LBV.res = r; if (menu.open && menu.page === 'boards') renderMenu(); }
 function lbMove(d, keepSel){ LBV.cat = (LBV.cat + d + LB_CATS.length) % LB_CATS.length; lbLoad(); }
 function openBoards(){ if (S.run) LBV.trail = S.run.t; go('boards'); lbLoad(); }
 // finish screen: top 5 + your rank for this trail
