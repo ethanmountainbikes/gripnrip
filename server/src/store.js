@@ -27,8 +27,10 @@ export const CATS = {
   park:   {per:'g',     asc:false, scale:1},      // dirt jump park best line score
 };
 const RUN_START = 18, RUN_END = 8;   // a run starts within 18 m of the top and finishes 8 m before the end (as in game.js)
-// NOT DEPLOYED. Layout boards keep old times on the plain trail index. A matching layout tag stores
-// t = trailIndex + 64 * slot, so a reshaped trail opens a fresh board. David must approve a worker deploy.
+// NOT DEPLOYED. trails.json marks each trail's current layout tag and its pre-January tag.
+// Unchanged trails keep the plain board even when the client sends a layout tag.
+// Only a changed trail whose client sends the current tag opens a split board:
+// t = trailIndex + 64 * slot. David must approve a worker deploy.
 const LAYOUT_RE = /^[0-9a-z]{4,8}$/;
 export function layoutSlot(layout) {
   if (typeof layout !== 'string' || !LAYOUT_RE.test(layout)) return 0;
@@ -36,9 +38,15 @@ export function layoutSlot(layout) {
   for (let i = 0; i < layout.length; i++) h = Math.imul(h ^ layout.charCodeAt(i), 16777619);
   return ((h >>> 0) % 40) + 1;
 }
-export function boardTrail(trail, layout) {
-  const slot = layoutSlot(layout);
-  return slot ? trail + 64 * slot : trail;
+export function trailLayoutChanged(worldName, trailIndex) {
+  const tr = TRAILS[worldName] && TRAILS[worldName][trailIndex];
+  return !!(tr && tr.layout && tr.prevLayout && tr.layout !== tr.prevLayout);
+}
+export function boardTrail(worldName, trailIndex, layout) {
+  const tr = TRAILS[worldName] && TRAILS[worldName][trailIndex];
+  if (!tr || !trailLayoutChanged(worldName, trailIndex)) return trailIndex;
+  if (layout !== tr.layout) return trailIndex;
+  return trailIndex + 64 * layoutSlot(layout);
 }
 const SETTINGS_KEYS = { tod: ['morning','noon','golden'], quality: ['low','med','high'], invertY: 'b', invertX: 'b', volume: 'n', musicVol: 'n', ambience: 'n', fpsCap: 'fps' };
 
@@ -158,7 +166,7 @@ export class Store {
         for (let i = 1; i < marks.length; i++) { const dt = times[i] - times[i - 1], need = Math.max(0, marks[i] - marks[i - 1]) / MAX_SPEED;
           if (!(dt > 0) || dt + 0.05 < need) return json({ error: 'implausible time', rejected: true, split: i, min: +need.toFixed(2) }, 422); }
         // Prepared, not deployed. Live worker still keys the board on the plain trail index.
-        const boardT = boardTrail(body.trail, body.layout);
+        const boardT = boardTrail(W, body.trail, body.layout);
         const name = cleanSave(JSON.parse(row.data)).name, improved = this.put('time', w, boardT, h, name, Math.round(time * 1000));
         let comboImproved = false; if (int(body.combo, 1, 1e7) && body.combo <= time * PTS_PER_S + 500) comboImproved = this.put('combo', w, boardT, h, name, body.combo);
         return json({ ok: true, improved, comboImproved, layout: body.layout || null, ...this.board('time', w, boardT, h) }); }
@@ -182,7 +190,7 @@ export class Store {
       case '/lb/get': {
         const c = CATS[body.cat] ? body.cat : 'time', C = CATS[c], w = C.per === 'g' ? 2 : body.world === 1 ? 1 : 0;
         const rawT = C.per === 'trail' && int(body.trail, 0, 63) ? body.trail : 0;
-        const t = C.per === 'trail' ? boardTrail(rawT, body.layout) : 0;
+        const t = C.per === 'trail' ? boardTrail(['mountain', 'rampage'][w], rawT, body.layout) : 0;
         if (C.per === 'trail' && !(t >= 0 && t < 64 * 41)) return json({ error: 'unknown trail' }, 400);
         if (!this.limit('lbget:' + ip, 90)) return json({ error: 'slow down' }, 429);
         return json({ ok: true, cat: c, ...this.board(c, w, t, h) }); }
