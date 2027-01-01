@@ -1287,11 +1287,11 @@ function step(dt, inp){
         const ax = S.x + fa.dx*dA, az = S.z + fa.dz*dA, f0 = featBase(S.x, S.z), fAlong = featBase(ax, az), f1 = featBase(nx, nz);
         const latRise = f1 - fAlong, latLen = Math.hypot(mx - fa.dx*dA, mz - fa.dz*dA) + 1e-6;
         const rise = f1 - f0, moveLen = Math.hypot(mx, mz) + 1e-6;
-        if (rise > 0.06 && rise/moveLen > 2.5){   // a vertical face (back of a wooden jump, front of a step-down deck): a wall, not a ramp
+        if (fa.kind !== 'berm' && rise > 0.06 && rise/moveLen > 2.5){   // a vertical face (back of a wooden jump, front of a step-down deck): a wall, not a ramp
           S.speed *= 0.3; S.travel += Math.PI*0.5*Math.sign(wrapA(S.travel - Math.atan2(-fa.dx,-fa.dz)) || 1); S.yaw = S.fakie ? wrapA(S.travel + Math.PI) : S.travel;
           S.vx = -Math.sin(S.travel)*S.speed; S.vz = -Math.cos(S.travel)*S.speed; nx = S.x; nz = S.z; ng = groundH(nx, nz); vyFeat = 0; S.sideHits = (S.sideHits||0) + 1;
-        } else if (latRise > 0.06 && latRise/latLen > 1.2){
-         // wall-steep side face: bounce off sideways, lose speed
+        } else if (fa.kind !== 'berm' && latRise > 0.06 && latRise/latLen > 1.2){
+         // wall-steep side face: bounce off sideways, lose speed. A berm's upper wall is rideable, so it does not bounce.
           const t1 = Math.atan2(-fa.dx, -fa.dz), cand = [t1, t1 + Math.PI];
           const tgt = Math.abs(wrapA(cand[0]-S.travel)) < Math.abs(wrapA(cand[1]-S.travel)) ? cand[0] : cand[1];
           const dYaw = wrapA(tgt - S.travel); S.travel += dYaw; S.yaw += dYaw*0.7; S.speed *= 0.45;
@@ -1317,10 +1317,13 @@ function step(dt, inp){
     S.landCool = Math.max(0, (S.landCool||0) - dt);
     S.gf = (S.gf||0) + 1;
     const crestG = (inp.counter && !hopNow) ? G*2.2 : G*1.15;   // counter-pump (RS up, and not the hop itself) keeps you glued over rollers
-    // small boulders: wheels follow the real rock shape; each climb costs speed and jolts the bike, never launches
+    // small boulders: wheels follow the real rock shape; each climb costs a little speed and jolts the bike, never launches or stops the rider
     const rockH = featH(nx, nz) - featBase(nx, nz), onRock = rockH > 0.005 || (featH(S.x, S.z) - featBase(S.x, S.z)) > 0.005;
-    // Rocks slow you to a crawl but never pin you: pedaling or rolling downhill keeps at least walking pace (Rock Garden stuck bug off the rut).
-    if (onRock){ const climb = Math.max(0, ng - S.y), rockFloor = (inp.pedal > 0.1 || slope < -0.02) ? Math.min(S.speed, 1.5) : 0; S.speed = Math.max(rockFloor, S.speed - climb*(2.2 + S.speed*0.25)); S.suspV = (S.suspV||0) + climb*25; S.jolt = Math.min(1, (S.jolt||0) + climb*4);
+    if (onRock){ const climb = Math.max(0, ng - S.y);
+      const loss = Math.min(0.18, climb * (0.55 + S.speed * 0.04));
+      const keep = Math.max(2.0, S.speed * 0.88);
+      S.speed = Math.max(Math.min(S.speed, keep), S.speed - loss);
+      S.suspV = (S.suspV||0) + climb*18; S.jolt = Math.min(1, (S.jolt||0) + climb*3);
       vyG = THREE.MathUtils.clamp(vyG, -2, 2); S.rockT = 0.25; }
     S.rockT = Math.max(0, (S.rockT||0) - dt);
     let crest = !S.wheelie && S.gf > 3 && S.landCool <= 0 && (S.lastVyG - vyG)/dt > crestG && S.speed > (onFace ? 2.2 : 4) && S.rockT <= 0;

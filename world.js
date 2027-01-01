@@ -539,10 +539,32 @@ for (const f of features){ if (!f.rock || f.kind !== 'rocks') continue;
     const [x, z] = at(t, us); f.boulders.push({x, z, t, us, h, r, big:false, ang:garden, rot:rnd()*6.28, f}); }
   for (let k = 0, side = rnd() < 0.5 ? -1 : 1, NB = f.crash ? 6 : garden ? 4 : 3; k < NB; k++, side = -side){
     const h = f.crash ? 1.1 + rnd()*0.7 : garden ? 0.7 + rnd()*0.55 : 0.65 + rnd()*0.4, r = f.crash ? 0.8 + rnd()*0.4 : garden ? 0.62 + rnd()*0.28 : 0.55 + rnd()*0.35;
-    const t = (k + 0.5)/NB*f.L + (rnd() - 0.5)*1.5, us = side*(garden ? 0.85 + r*0.35 : 1.0 + r + rnd()*0.6);
+    const t = (k + 0.5)/NB*f.L + (rnd() - 0.5)*1.5, us = side*(garden ? 0.85 + r*0.35 : f.crash ? 2.15 + r + rnd()*0.45 : 1.0 + r + rnd()*0.6);
     const [x, z] = at(t, us); f.boulders = f.boulders.filter(b => Math.hypot(b.t - t, b.us - us) > r + b.r*0.55);
     f.boulders.push({x, z, t, us, h, r, big:true, ang:garden, rot:rnd()*1.57, f}); }
-  f.hw += 1.0; BOULDERS.push(...f.boulders); }
+  f.hw += 1.0;
+  // Big boulders stay solid, but they sit off the riding line. A bend can swing the
+  // feature frame onto the trail, so drop any big rock whose solid radius still covers it.
+  if (f.trail >= 0 && trails[f.trail]){
+    const tr = trails[f.trail];
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < tr.pts.length; i++){ const d = (tr.pts[i][0] - f.x) ** 2 + (tr.pts[i][1] - f.z) ** 2; if (d < bd){ bd = d; bi = i; } }
+    const i0 = Math.max(0, bi - 30), i1 = Math.min(tr.pts.length - 2, bi + Math.ceil(f.L) + 30);
+    const lane = b => {
+      let best = 1e9;
+      for (let i = i0; i <= i1; i++){
+        const a = tr.pts[i], c = tr.pts[i + 1];
+        const ex = c[0] - a[0], ez = c[1] - a[1], L2 = ex * ex + ez * ez || 1;
+        let u = ((b.x - a[0]) * ex + (b.z - a[1]) * ez) / L2;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const d = Math.hypot(b.x - (a[0] + ex * u), b.z - (a[1] + ez * u));
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    f.boulders = f.boulders.filter(b => !b.big || lane(b) >= b.r * 0.95 + 1.85);
+  }
+  BOULDERS.push(...f.boulders); }
 features.forEach(f => { if (f.wood === undefined) f.wood = false; });
 export const DIFF = {green:{icon:'●', label:'Green', color:'#2fae4a'}, blue:{icon:'■', label:'Blue', color:'#2f6fff'}, black:{icon:'◆', label:'Black', color:'#111'}, dblack:{icon:'◆◆', label:'Double black', color:'#111'}, pro3:{icon:'◆◆◆', label:'PRO · Triple black', color:'#ff5a1f'}, pro:{icon:'PRO', label:'Pro line', color:'#ff7a00'}};
 PARK.type = 'Dirt jump'; PARK.diff = 'pro';
