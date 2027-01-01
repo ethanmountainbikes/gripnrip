@@ -1247,7 +1247,15 @@ function step(dt, inp){
     const slipPrev = S.travel; S.travel += wrapA(aim - S.travel) * Math.min(1, grip*dt);
     if (S.fakie && S.speed < 0.45){ S.fakie = false; S.travel = S.yaw; }
     const slip = wrapA(aim - S.travel);
-    a -= Math.abs(Math.sin(slip)) * S.speed * 2.2;
+    // A banked berm carries speed: the high wall supports the turn and cuts the scrub from sliding out.
+    let bermKeep = 0;
+    if (featHere && featHere.kind === 'berm' && S.speed > 2){
+      const rx = Math.cos(S.travel), rz = -Math.sin(S.travel);
+      const bankLat = (groundH(S.x + rx*1.3, S.z + rz*1.3) - groundH(S.x - rx*1.3, S.z - rz*1.3)) / 2.6;
+      bermKeep = THREE.MathUtils.clamp(-bankLat * (inp.steer || 0) * 1.6, 0, 1);
+      if (bermKeep > 0.08) a += bermKeep * Math.min(2.2, 0.55 + S.speed * 0.06);
+    }
+    a -= Math.abs(Math.sin(slip)) * S.speed * 2.2 * (1 - 0.42 * bermKeep);
     S.slip = slip; S.sliding = Math.abs(slip) > 0.12;
     S.speed = (typeof window.__holdSpeed === 'number') ? window.__holdSpeed : Math.max(0, S.speed + a*dt);
     // carve lean from actual cornering (v * yaw-rate / g)

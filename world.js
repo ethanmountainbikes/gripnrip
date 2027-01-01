@@ -215,7 +215,20 @@ const PROF = {
   gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
   stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
   stepdown: (H,L1,gap,H2,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}; },
-  berm:   (H,L,side,hw) => ({L, p: (t,us) => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)*smooth(1.0, hw, side*us) : 0}),
+  // Bike-park berm: smooth entry, a banked riding surface, a steeper upper wall, and a clean exit.
+  // side = +1 puts the high wall on +us. The centre stays easy to ride; the wall is the tall part.
+  berm:   (H,L,side,hw) => ({L, berm:true, p: (t, us) => {
+    if (t < 0 || t > L) return 0;
+    const u = t / L;
+    const rise = u < 0.2 ? u / 0.2 : u > 0.8 ? (1 - u) / 0.2 : 1;
+    const env = rise * rise * (3 - 2 * rise);
+    const across = Math.max(-1, Math.min(1.12, (side * us) / Math.max(1.2, hw)));
+    let ride;
+    if (across <= -0.15) ride = 0.04;
+    else if (across < 0.52) ride = 0.04 + 0.62 * ((across + 0.15) / 0.67);          // banked tread
+    else ride = 0.66 + 0.34 * Math.pow(Math.min(1, (across - 0.52) / 0.48), 1.25);   // steeper upper wall
+    return H * env * Math.max(0, ride);
+  }}),
   roller: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)**2 : 0}),
   rocks:  (H,L,n) => ({L, rock:true, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*n*t/L)**2 * (0.7+0.3*Math.sin(t*2.3)) : 0}),
   drop:   (H,L1,deck) => ({L:L1+deck, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.2) : t<=L1+deck ? H : 0, wood:true}),
@@ -340,12 +353,16 @@ for (const tr of trails){ if (!tr.pro) continue; const wi = tr._wi || TRAIL_DEFS
       const nx = Math.cos(yaw), nz = -Math.sin(yaw), side = base(x + nx*8, z + nz*8) > base(x - nx*8, z - nz*8) ? 1 : -1, hw = 3.4, L = pf.L, c = 0.13;
       f = addFeature('roller', x, z, yaw, hw, {L, p: (t, us) => t < 0 || t > L ? 0 : c*Math.max(0, hw + side*us)*Math.min(1, t/6, (L - t)/6)}, tr.id); f.camber = true; }
     f.k = pf.at; f.pro = pf.kind; } }
-// berms on the outside of corners
-for (const tr of trails){ if (!['flow','flowg','dh','enduro','jumps','pump','xc','canyon'].includes(tr.kind)) continue;
-  const n = tr.pts.length; let i = 30;
-  while (i < n-20){ const dy = Math.atan2(Math.sin(tr.yaw[i+8]-tr.yaw[i]), Math.cos(tr.yaw[i+8]-tr.yaw[i]));
-    if (Math.abs(dy) > 0.35){ const side = dy > 0 ? -1 : 1, [x,z] = tr.pts[i];
-      if (!features.some(f => Math.hypot(f.x-x, f.z-z) < 30)){ addFeature('berm', x, z, tr.yaw[i+4], 5.5, PROF.berm(1.3, 16, side, 5.5), tr.id); i += 14; continue; } }
+// Big bike-park berms on the outside of corners. Flow and jump lines get the tallest walls.
+for (const tr of trails){ if (tr.kind === 'pump' || tr.kind === 'mega') continue;
+  const n = tr.pts.length; let i = 24;
+  const tall = ['flow','flowg','jumps','dh','freeride','rampage'].includes(tr.kind);
+  const H = tall ? 2.45 : tr.kind === 'tech' ? 1.7 : 2.05;
+  const L = tall ? 26 : 22, hw = tall ? 6.8 : 6.2;
+  while (i < n-18){ const dy = Math.atan2(Math.sin(tr.yaw[Math.min(n-1,i+10)]-tr.yaw[i]), Math.cos(tr.yaw[Math.min(n-1,i+10)]-tr.yaw[i]));
+    if (Math.abs(dy) > 0.28){ const side = dy > 0 ? -1 : 1, [x,z] = tr.pts[i];
+      if (!features.some(f => f.kind !== 'roller' && Math.hypot(f.x-x, f.z-z) < 34)){
+        addFeature('berm', x, z, tr.yaw[Math.min(n-1, i+5)], hw, PROF.berm(H, L, side, hw), tr.id); i += 16; continue; } }
     i += 2; } }
 // dirt-jump park lines (across the pad, downhill along PARK.dir)
 if (!RAMP) { const d = PARK.dir, yaw = Math.atan2(-d[0], -d[1]), sx = -d[1], sz = d[0];

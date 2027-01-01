@@ -23,7 +23,7 @@ const G_AIR = 9.81 * 1.35, POP = 2.62;
 
 function crest(f){
   let peak = 0, peakT = 0;
-  const n = Math.max(24, Math.ceil(f.L / 0.25));
+  const n = Math.max(24, Math.ceil(f.L / 0.1));
   for (let i = 1; i <= n; i++){
     const t = Math.min(f.L, f.L * i / n), h = f.p(t, 0);
     if (h + 0.02 >= peak){ if (h > peak){ peak = h; peakT = t; } }
