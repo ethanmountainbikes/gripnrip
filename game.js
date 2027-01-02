@@ -403,7 +403,11 @@ function windSway(mat, amp){
   mat.onBeforeCompile = sh => { sh.uniforms.uTime = windU;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\n').replace('#include <begin_vertex>', `#include <begin_vertex>
       float swayH = max(0.0, position.y);
-      vec4 sw = modelMatrix * instanceMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #ifdef USE_INSTANCING
+        vec4 sw = modelMatrix * instanceMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #else
+        vec4 sw = modelMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #endif
       float gust = sin(uTime*1.15 + sw.x*0.05 + sw.z*0.04);
       transformed.x += gust * swayH * swayH * ${amp};
       transformed.z += cos(uTime*0.85 + sw.z*0.06) * swayH * swayH * ${(amp * 0.65).toFixed(3)};`); };
@@ -430,7 +434,12 @@ const grassField = (() => {
   const mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide});
   mat.onBeforeCompile = sh => { sh.uniforms.uTime = windU;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec4 gw = modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.); float bend = position.y*position.y*3.0, gust = 0.6 + 0.4*sin(uTime*0.6 + gw.x*0.02);
+      #ifdef USE_INSTANCING
+        vec4 gw = modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      #else
+        vec4 gw = modelMatrix*vec4(0.,0.,0.,1.);
+      #endif
+      float bend = position.y*position.y*3.0, gust = 0.6 + 0.4*sin(uTime*0.6 + gw.x*0.02);
       transformed.x += sin(uTime*1.9 + gw.x*0.23 + gw.z*0.11)*0.09*bend*gust; transformed.z += sin(uTime*1.4 + gw.z*0.19 + gw.x*0.05)*0.06*bend*gust;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); vec3 nonPerturbedNormal = normal;'); };   /* blades lit like the ground: no dark back faces */
   const MAXN = 22000, mesh = new THREE.InstancedMesh(g, mat, MAXN); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
@@ -1602,7 +1611,7 @@ function frame(){
   } else if (S.state!=='riding' && S.state!=='menu') { step(dt, {steer:0,pedal:0,brake:1,jump:false,tx:0,ty:0}); }
   updateSfx({riding: S.state==='riding' && !S.paused, speed:S.speed||0, air:!!S.air && S.crashT<=0, lift:!!S.lift, sliding:!!S.sliding, brake:inp.brake||0, crank:BR.crank(), coasting: (DRV.cadence||0) < 1 && !S.air && (S.speed||0) > 1.5, surface: S.rockT > 0 ? 'rock' : isDirt(S.x,S.z) ? 'dirt' : 'grass', trees: nearTrees(S.x, S.z).length, water: terrainH(S.x, S.z) < 18});
   windU.value += dt; grassField.update(); LOBBYV.update(dt, S);
-  if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !editor.open && !setupOn); }
+  if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !(editorApi && editorApi.isOpen()) && !setupOn); }
   if (setupOpen){ setupStickT -= dt; const sy = inp.lsy || 0, sx = inp.lsx || 0; if (Math.abs(sy) > 0.6 && setupStickT <= 0){ setupKey(sy > 0 ? 'DD' : 'DU'); setupStickT = 0.22; } else if (Math.abs(sx) > 0.65 && setupStickT <= 0){ setupKey(sx > 0 ? 'DR' : 'DL'); setupStickT = 0.24; } else if (Math.abs(sy) < 0.3 && Math.abs(sx) < 0.3) setupStickT = 0; } else if (menu.open) menuFrame(dt, inp);
   const flyF = S.state === 'menu' ? flyover(dt) : null, fX = flyF ? flyF[0] : S.x, fZ = flyF ? flyF[1] : S.z;
   animateLifts(dt); updateChunks(fX, fZ); farU.value.set(fX, fZ, coveredR);
@@ -2517,21 +2526,31 @@ function applyDynamicRefl(){
     }
   }
 }
+let reflFailed = false;
 function stepDynamicRefl(dt){
-  if (!reflCam || !reflRT) return;
+  if (!reflCam || !reflRT || reflFailed) return;
   reflTimer -= dt;
   if (reflTimer > 0 && reflUpdates > 0) return;
   reflTimer = 0.22;
-  const nearLake = !RAMP && waterMesh && Math.hypot((S.x || 0) - LAKE.x, (S.z || 0) - LAKE.z) < LAKE.r + 70;
-  if (nearLake && S.state === 'menu') reflCam.position.set(LAKE.x, LAKE.h + 1.5, LAKE.z);
-  else reflCam.position.set(S.x || 0, (S.y || 0) + 1.15, S.z || 0);
-  const wasVis = bikeGroup.visible;
-  bikeGroup.visible = false;
-  reflCam.update(renderer, scene);
-  bikeGroup.visible = wasVis;
-  reflUpdates++;
-  applyDynamicRefl();
-  window.__refl = { on: true, targets: ['lake', 'paint', 'goggles'], updates: reflUpdates };
+  // The rider is parented under `bike`, so hiding the bike hides the rider too.
+  const wasVis = bike.visible;
+  try {
+    const nearLake = !RAMP && waterMesh && Math.hypot((S.x || 0) - LAKE.x, (S.z || 0) - LAKE.z) < LAKE.r + 70;
+    if (nearLake && S.state === 'menu') reflCam.position.set(LAKE.x, LAKE.h + 1.5, LAKE.z);
+    else reflCam.position.set(S.x || 0, (S.y || 0) + 1.15, S.z || 0);
+    bike.visible = false;
+    reflCam.update(renderer, scene);
+    bike.visible = wasVis;
+    reflUpdates++;
+    applyDynamicRefl();
+    window.__refl = { on: true, targets: ['lake', 'paint', 'goggles'], updates: reflUpdates };
+  } catch (e) {
+    bike.visible = wasVis;
+    reflFailed = true;
+    reflCam = null;
+    console.warn('dynamic reflections disabled', e);
+    window.__refl = { on: false, error: String(e && e.message || e) };
+  }
 }
 const editorDirtGroup = new THREE.Group(); editorDirtGroup.name = 'editorDirt'; scene.add(editorDirtGroup);
 function rebuildEditorMeshes(){
