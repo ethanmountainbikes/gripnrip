@@ -136,7 +136,7 @@ Each park roll-in has a 12% pedal-up ramp at its back.
 ## Rider, bike and trick animations
 - **Wheels:** both wheels are round mountain-bike tyres with small tread blocks and visible spokes, on the shop bike, your rider, and other riders. They stay on the fork and frame and spin around the axle.
 - **Light:** daytime sun is warm gold, with soft shadows. Sun rays show through nearby trees. The 10-minute cycle still runs on this device, and sunset turns the sky pink and orange. At night, lamps glow beside the trails, clear of the riding line and jump landings. Low graphics uses fewer lamps, fewer rays, and a soft blob shadow instead of a shadow map.
-- **Models:** the bike and rider are built procedurally in `rider.js`; there are no third-party models to credit. Bike: hydroformed frame tubes, rear triangle with rocker link and coil shock, fork with gold stanchions, lowers and arch, 28-spoke wheels with knobby tyres, disc rotors and calipers, cassette, chainring, chain, derailleur, cranks, flat pedals with pins, dropper post and saddle, riser bar, stem, grips and levers. Rider: full-face helmet with peak and goggles, jersey, pants, knee pads, gloves and shoes. Static parts are merged into one mesh per material.
+- **Models:** the rider uses the existing CC0 bike and rider GLBs. Medium and up also place packed Poly Haven CC0 nature scans (`models/nature/`) off the riding line. The Innerscene CC0 full-suspension bike could not be downloaded automatically, so it is not in this build. Bike: hydroformed frame tubes, rear triangle with rocker link and coil shock, fork with gold stanchions, lowers and arch, 28-spoke wheels with knobby tyres, disc rotors and calipers, cassette, chainring, chain, derailleur, cranks, flat pedals with pins, dropper post and saddle, riser bar, stem, grips and levers. Rider: full-face helmet with peak and goggles, jersey, pants, knee pads, gloves and shoes. Static parts are merged into one mesh per material.
 - **Skeleton and IK:** hips, spine, head, upper and lower arms, hands, thighs, shins and feet. A two-bone IK solver keeps the hands on the grips and the feet on the pedals; elbows point out and knees point forward. The cranks turn while you pedal, and the pedals stay level.
 - **Tricks** (LB + right stick; keyboard C + I/J/K/L, diagonals with two keys, C+U for a barspin). How far you push the stick sets how strong the pose is, and poses blend in and out over about 0.1 s. Pose references: Red Bull "Slopestyle MTB tricks guide", the X Games BMX Tricktionary and riding.guide.
   - ↑ No-hander: arms thrown out wide, knees pinch the seat
@@ -157,7 +157,7 @@ Each park roll-in has a 12% pedal-up ramp at its back.
 - Main menu with 3D flyover: Ride, Trails, Bike Shop, Settings, Credits; works with controller (D-pad/stick + A/B) and keyboard/mouse. Pause → Main Menu.
 
 ## Sound
-There is no music. Bike sounds and the nature bed are synthesized in the browser with the Web Audio API (`sfx.js`). No recorded samples are used, so there is nothing to license.
+There is no music. Recorded CC0 effects in `sfx/` play for tires, hub clicks, landings, crashes, wind and forest ambience. If a file fails to load, the old synthesized sounds in `sfx.js` still play. Birds and the creek stay synthesized.
 
 - Soft freehub tick while coasting, quieter pedal ticks, tire roll that follows speed and surface, and a light wind that comes up with speed.
 - Birds are short random chirps, panned in stereo, and they happen more often near trees. Leaves rustle a little whenever you are moving, more so in the trees.

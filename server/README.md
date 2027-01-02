@@ -31,7 +31,7 @@ The client's server URL is `MP_SERVER` at the top of `net.js`.
 ## Cloud saves + leaderboards (Durable Object `Store`, SQLite, no extra API permission needed)
 `POST /save/put|get|delete {code, data}` · `POST /lb/submit {code, world, trail, name, time, cps[], combo}` · `POST /lb/stat {code, cat, val, air?, dur?}` · `POST /lb/get {cat, world, trail, code?}`.
 Save codes: 16 chars, stored as SHA-256(PEPPER + code). Secrets: `PEPPER`, `ADMIN` (`wrangler secret put`). `/admin/purge {key, before, saves}` removes rows for moderation.
-`src/trails.json` (trail lengths + checkpoint positions) is generated from `world.js` — regenerate and redeploy if trails change:
+`src/trails.json` (trail lengths, checkpoints, current layout tag, and the pre-January layout tag) is generated from `world.js`. A trail whose `layout` matches `prevLayout` keeps its plain board even when the client sends a tag. Only a changed trail opens a split board. The January trail reshape prepared this, and it is **not deployed until David approves.** Until then the live worker still keys boards on the plain trail index, so old times stay visible and new times can fail checkpoint checks because lengths changed:
 `node -e` script in the repo history (import world.js with a fake localStorage per world).
 
 ## Custom rider names

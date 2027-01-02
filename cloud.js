@@ -136,6 +136,6 @@ export function initCloud(g){   // g: {toast, worldIdx, onBoard(res), reload}
       // layout is sent for a worker that can split the board. See the note in server/src/store.js. Do not deploy that worker from here.
       queue(tk, '/lb/submit', {world:w, trail:t, name, time:+time.toFixed(3), cps:cps.map(x => +x.toFixed(3)), combo:Math.round(combo) || undefined, show:true, label:name, layout: layout || undefined});
       return nt; },
-    async board(cat, world, trail){ try { return await post('/lb/get', {cat, world, trail, code:st.code}); } catch { return null; } },
+    async board(cat, world, trail, layout){ try { return await post('/lb/get', {cat, world, trail, layout: layout || undefined, code:st.code}); } catch { return null; } },
     nameOf: n => `${NAME_A[n[0]] || '?'} ${NAME_B[n[1]] || '?'}` };
 }

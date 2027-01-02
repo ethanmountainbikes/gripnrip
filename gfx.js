@@ -101,6 +101,12 @@ export function initGfx(o){
   // ---- CC0 PBR textures replace the procedural ones in place (same texture objects, so every shader picks them up)
   const T = o.TEX, set = RAMP ? {grass:'aerial_sand', dirt:'red_dirt_mud_01', rock:'dry_riverbed_rock', gravel:'gravel', bark:'bark_brown_02'} : {grass:'sparse_grass', dirt:'brown_mud_leaves_01', rock:'aerial_rocks_02', gravel:'gravel', bark:'bark_brown_02'};
   for (const [k, n] of Object.entries(set)) if (T[k]){ swapImage(T[k].map, `tex/${n}_diff.jpg`, true, (k === 'grass' && !RAMP) ? 0.3 : 0).catch(() => {}); swapImage(T[k].normal, `tex/${n}_nor_gl.jpg`, false).catch(() => {}); }
+  const loadPbr = (mat, name) => { if (!mat) return; const tl = new THREE.TextureLoader();
+    tl.load(`tex/${name}_rough.jpg`, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; mat.roughnessMap = t; mat.needsUpdate = true; }, undefined, () => {});
+    tl.load(`tex/${name}_ao.jpg`, t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; mat.aoMap = t; mat.needsUpdate = true; }, undefined, () => {}); };
+  loadPbr(o.terrainMat, RAMP ? 'aerial_sand' : 'sparse_grass');
+  loadPbr(o.trunkMat, 'bark_brown_02');
+  loadPbr(o.rockMat, RAMP ? 'dry_riverbed_rock' : 'aerial_rocks_02');
   if (o.trunkMat) new THREE.TextureLoader().load('tex/bark_brown_02_rough.jpg', t => { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(2, 5); o.trunkMat.roughnessMap = t; o.trunkMat.needsUpdate = true; });
   if (o.terrainMat) upgradeTerrain(o.terrainMat);
   // ---- vegetation: denser grass near the rider

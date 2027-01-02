@@ -200,6 +200,84 @@ export const trails = TRAIL_DEFS.map((def, id) => {
   const yaw = pts.map((p,i) => { const a = pts[Math.max(0,i-1)], b = pts[Math.min(n-1,i+1)]; return Math.atan2(-(b[0]-a[0]), -(b[1]-a[1])); });
   return {...def, id, pts, h, yaw, len:(n-1)*2};
 });
+// Brand-new lines built around berms: flowing S-bends with a smooth entry and exit, start and finish pinned.
+function bermFlow(pts, amp, wave, phase){
+  const n = pts.length, keep = 22, out = pts.map(p => [p[0], p[1]]);
+  for (let i = keep; i < n - keep; i++){
+    const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)];
+    const yaw = Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+    const nx = Math.cos(yaw), nz = -Math.sin(yaw);
+    const fade = Math.min(1, (i - keep) / 12, (n - keep - i) / 12);
+    const off = Math.sin(i * 2 / wave * Math.PI * 2 + phase) * amp * fade;
+    out[i] = [pts[i][0] + nx * off, pts[i][1] + nz * off];
+  }
+  const sm = resample(chaikin(chaikin(out)), 2);
+  sm[0] = [pts[0][0], pts[0][1]];
+  sm[sm.length - 1] = [pts[pts.length - 1][0], pts[pts.length - 1][1]];
+  return sm;
+}
+function lineClear(pts, selfId, orig){
+  if (!RAMP) for (const p of pts){ if (Math.hypot(p[0] - PARK.x, p[1] - PARK.z) < PARK.r + 16) return false; }
+  const lim = HALF - 40;
+  for (const p of pts){ if (Math.abs(p[0]) > lim || Math.abs(p[1]) > lim) return false; }
+  // Keep the reshaped line off the nominal lift corridors so stations and towers still fit.
+  const lifts = RAMP ? [{b:BASES.A, t:[330, -440]}] : [
+    {b:BASES.A, t:[260, -480]}, {b:BASES.B, t:[-628, 222]}, {b:BASES.C, t:[712, 412]},
+    {b:[-1080, -980], t:[-470, -1100]}, {b:BASES.E, t:[880, -790]}, {b:BASES.F, t:[120, -585]},
+    {b:BASES.G, t:[490, 15]}, {b:BASES.H, t:[930, -1060]}];
+  for (const L of lifts){
+    const dx = L.t[0] - L.b[0], dz = L.t[1] - L.b[1], len = Math.hypot(dx, dz) || 1;
+    for (let i = 8; i < pts.length - 8; i += 2){
+      const p = pts[i];
+      let u = ((p[0] - L.b[0]) * dx + (p[1] - L.b[1]) * dz) / (len * len);
+      u = Math.max(0, Math.min(1, u));
+      const d = Math.hypot(p[0] - (L.b[0] + dx * u), p[1] - (L.b[1] + dz * u));
+      if (d < 16 && u > 0.06 && u < 0.94){
+        let was = 1e9;
+        if (orig) for (let k = 0; k < orig.length; k += 2) was = Math.min(was, Math.hypot(orig[k][0] - (L.b[0] + dx * u), orig[k][1] - (L.b[1] + dz * u)));
+        if (!(orig && was < 18 && d >= was - 1.5)) return false;
+      }
+    }
+  }
+  for (let j = 0; j < trails.length; j++){
+    if (j === selfId) continue;
+    const o = trails[j];
+    const ends = [pts[0], pts[pts.length - 1], o.pts[0], o.pts[o.pts.length - 1]];
+    for (let i = 0; i < pts.length; i += 3){
+      const p = pts[i];
+      if (ends.some(e => Math.hypot(p[0] - e[0], p[1] - e[1]) < 45)) continue;
+      for (let k = 0; k < o.pts.length; k += 3){
+        if (Math.hypot(p[0] - o.pts[k][0], p[1] - o.pts[k][1]) < 13) return false;
+      }
+    }
+  }
+  return true;
+}
+function reheight(tr){
+  const pts = tr.pts, raw = pts.map(p => base(p[0], p[1]));
+  const n = pts.length, h = new Float32Array(n), K = 6;
+  for (let i = 0; i < n; i++){ let s = 0, c = 0; for (let j = Math.max(0, i - K); j <= Math.min(n - 1, i + K); j++){ const w = K + 1 - Math.abs(i - j); s += raw[j] * w; c += w; } h[i] = s / c; }
+  if (!RAMP && !tr.shape) for (let pass = 0; pass < 24; pass++){ let moved = false;
+    for (let i = 1; i < n - 1; i++){ const dk = (2 * h[i] - h[i - 1] - h[i + 1]) / 2; if (dk > 0.035){ h[i] -= dk - 0.034; moved = true; } }
+    if (!moved) break; }
+  tr.h = h; tr.yaw = pts.map((p, i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)]; return Math.atan2(-(b[0] - a[0]), -(b[1] - a[1])); });
+  tr.len = (n - 1) * 2;
+}
+for (const tr of trails){
+  if (tr.kind === 'mega' || tr.pro || tr.shape) continue;
+  const amp0 = tr.pro ? 5 : tr.kind === 'pump' ? 3.5 : tr.kind === 'tech' ? 5.5 : 7.5;
+  const wave = tr.kind === 'flow' || tr.kind === 'flowg' ? 72 : 92;
+  const phase = (tr.id * 1.37 + tr.name.length) % 6.28;
+  let chosen = null;
+  for (const ph of [phase, phase + 1.7, phase + 3.1]){
+    for (const amp of [amp0, amp0 * 0.7, amp0 * 0.45, 3.2, 2.2]){
+      const cand = bermFlow(tr.pts, amp, wave, ph);
+      if (lineClear(cand, tr.id, tr.pts)){ chosen = cand; break; }
+    }
+    if (chosen) break;
+  }
+  if (chosen){ tr.pts = chosen; reheight(tr); if (tr.line && tr._wi){ tr._wi = tr.line.map(w => { let bd = 1e9, bi = 0; tr.pts.forEach((p, j) => { const d = Math.hypot(p[0] - w[0], p[1] - w[1]); if (d < bd){ bd = d; bi = j; } }); return bi; }); } }
+}
 
 // ---------- features (kickers, tables, doubles, drops) ----------
 // Each feature has an origin, a forward direction, a half width and a height profile p(t) along it. Heights add to the terrain.
@@ -215,7 +293,20 @@ const PROF = {
   gap:    (H,L1,gap,L3) => { const back = 2.0, HL = H-0.25, e = lipExp(H,L1,1.6); return {L:L1+gap+back+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? HL*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+L3 ? HL*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back)/L3)) : 0}; },
   stepup: (H,L1,gap,H2,deck,L3) => { const back = 1.6, e = lipExp(H,L1,1.6); return {L:L1+gap+back+deck+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0 : t<=L1+gap+back ? H2*Math.sin(0.5*Math.PI*(t-L1-gap)/back) : t<=L1+gap+back+deck ? H2 : t<=L1+gap+back+deck+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap-back-deck)/L3)) : 0}; },
   stepdown: (H,L1,gap,H2,L3) => { const e = lipExp(H,L1,1.6); return {L:L1+gap+L3, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,e) : t<=L1+gap ? 0.15 : t<=L1+gap+L3 ? H2*0.5*(1+Math.cos(Math.PI*(t-L1-gap)/L3)) : 0}; },
-  berm:   (H,L,side,hw) => ({L, p: (t,us) => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)*smooth(1.0, hw, side*us) : 0}),
+  // Bike-park berm: smooth entry, a banked riding surface, a steeper upper wall, and a clean exit.
+  // side = +1 puts the high wall on +us. The centre stays easy to ride; the wall is the tall part.
+  berm:   (H,L,side,hw) => ({L, berm:true, p: (t, us) => {
+    if (t < 0 || t > L) return 0;
+    const u = t / L;
+    const rise = u < 0.2 ? u / 0.2 : u > 0.8 ? (1 - u) / 0.2 : 1;
+    const env = rise * rise * (3 - 2 * rise);
+    const across = Math.max(-1, Math.min(1.12, (side * us) / Math.max(1.2, hw)));
+    let ride;
+    if (across <= -0.15) ride = 0.04;
+    else if (across < 0.52) ride = 0.04 + 0.62 * ((across + 0.15) / 0.67);          // banked tread
+    else ride = 0.66 + 0.34 * Math.pow(Math.min(1, (across - 0.52) / 0.48), 1.25);   // steeper upper wall
+    return H * env * Math.max(0, ride);
+  }}),
   roller: (H,L) => ({L, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*t/L)**2 : 0}),
   rocks:  (H,L,n) => ({L, rock:true, p: t => t>=0 && t<=L ? H*Math.sin(Math.PI*n*t/L)**2 * (0.7+0.3*Math.sin(t*2.3)) : 0}),
   drop:   (H,L1,deck) => ({L:L1+deck, p: t => t<0 ? 0 : t<=L1 ? H*Math.pow(t/L1,1.2) : t<=L1+deck ? H : 0, wood:true}),
@@ -340,12 +431,16 @@ for (const tr of trails){ if (!tr.pro) continue; const wi = tr._wi || TRAIL_DEFS
       const nx = Math.cos(yaw), nz = -Math.sin(yaw), side = base(x + nx*8, z + nz*8) > base(x - nx*8, z - nz*8) ? 1 : -1, hw = 3.4, L = pf.L, c = 0.13;
       f = addFeature('roller', x, z, yaw, hw, {L, p: (t, us) => t < 0 || t > L ? 0 : c*Math.max(0, hw + side*us)*Math.min(1, t/6, (L - t)/6)}, tr.id); f.camber = true; }
     f.k = pf.at; f.pro = pf.kind; } }
-// berms on the outside of corners
-for (const tr of trails){ if (!['flow','flowg','dh','enduro','jumps','pump','xc','canyon'].includes(tr.kind)) continue;
-  const n = tr.pts.length; let i = 30;
-  while (i < n-20){ const dy = Math.atan2(Math.sin(tr.yaw[i+8]-tr.yaw[i]), Math.cos(tr.yaw[i+8]-tr.yaw[i]));
-    if (Math.abs(dy) > 0.35){ const side = dy > 0 ? -1 : 1, [x,z] = tr.pts[i];
-      if (!features.some(f => Math.hypot(f.x-x, f.z-z) < 30)){ addFeature('berm', x, z, tr.yaw[i+4], 5.5, PROF.berm(1.3, 16, side, 5.5), tr.id); i += 14; continue; } }
+// Big bike-park berms on the outside of corners. Flow and jump lines get the tallest walls.
+for (const tr of trails){ if (tr.kind === 'pump' || tr.kind === 'mega') continue;
+  const n = tr.pts.length; let i = 24;
+  const tall = ['flow','flowg','jumps','dh','freeride','rampage'].includes(tr.kind);
+  const H = tall ? 2.45 : tr.kind === 'tech' ? 1.7 : 2.05;
+  const L = tall ? 26 : 22, hw = tall ? 6.8 : 6.2;
+  while (i < n-18){ const dy = Math.atan2(Math.sin(tr.yaw[Math.min(n-1,i+10)]-tr.yaw[i]), Math.cos(tr.yaw[Math.min(n-1,i+10)]-tr.yaw[i]));
+    if (Math.abs(dy) > 0.28){ const side = dy > 0 ? -1 : 1, [x,z] = tr.pts[i];
+      if (!features.some(f => f.kind !== 'roller' && Math.hypot(f.x-x, f.z-z) < 34)){
+        addFeature('berm', x, z, tr.yaw[Math.min(n-1, i+5)], hw, PROF.berm(H, L, side, hw), tr.id); i += 16; continue; } }
     i += 2; } }
 // dirt-jump park lines (across the pad, downhill along PARK.dir)
 if (!RAMP) { const d = PARK.dir, yaw = Math.atan2(-d[0], -d[1]), sx = -d[1], sz = d[0];
@@ -539,10 +634,32 @@ for (const f of features){ if (!f.rock || f.kind !== 'rocks') continue;
     const [x, z] = at(t, us); f.boulders.push({x, z, t, us, h, r, big:false, ang:garden, rot:rnd()*6.28, f}); }
   for (let k = 0, side = rnd() < 0.5 ? -1 : 1, NB = f.crash ? 6 : garden ? 4 : 3; k < NB; k++, side = -side){
     const h = f.crash ? 1.1 + rnd()*0.7 : garden ? 0.7 + rnd()*0.55 : 0.65 + rnd()*0.4, r = f.crash ? 0.8 + rnd()*0.4 : garden ? 0.62 + rnd()*0.28 : 0.55 + rnd()*0.35;
-    const t = (k + 0.5)/NB*f.L + (rnd() - 0.5)*1.5, us = side*(garden ? 0.85 + r*0.35 : 1.0 + r + rnd()*0.6);
+    const t = (k + 0.5)/NB*f.L + (rnd() - 0.5)*1.5, us = side*(garden ? 0.85 + r*0.35 : f.crash ? 2.15 + r + rnd()*0.45 : 1.0 + r + rnd()*0.6);
     const [x, z] = at(t, us); f.boulders = f.boulders.filter(b => Math.hypot(b.t - t, b.us - us) > r + b.r*0.55);
     f.boulders.push({x, z, t, us, h, r, big:true, ang:garden, rot:rnd()*1.57, f}); }
-  f.hw += 1.0; BOULDERS.push(...f.boulders); }
+  f.hw += 1.0;
+  // Big boulders stay solid, but they sit off the riding line. A bend can swing the
+  // feature frame onto the trail, so drop any big rock whose solid radius still covers it.
+  if (f.trail >= 0 && trails[f.trail]){
+    const tr = trails[f.trail];
+    let bi = 0, bd = 1e9;
+    for (let i = 0; i < tr.pts.length; i++){ const d = (tr.pts[i][0] - f.x) ** 2 + (tr.pts[i][1] - f.z) ** 2; if (d < bd){ bd = d; bi = i; } }
+    const i0 = Math.max(0, bi - 30), i1 = Math.min(tr.pts.length - 2, bi + Math.ceil(f.L) + 30);
+    const lane = b => {
+      let best = 1e9;
+      for (let i = i0; i <= i1; i++){
+        const a = tr.pts[i], c = tr.pts[i + 1];
+        const ex = c[0] - a[0], ez = c[1] - a[1], L2 = ex * ex + ez * ez || 1;
+        let u = ((b.x - a[0]) * ex + (b.z - a[1]) * ez) / L2;
+        u = u < 0 ? 0 : u > 1 ? 1 : u;
+        const d = Math.hypot(b.x - (a[0] + ex * u), b.z - (a[1] + ez * u));
+        if (d < best) best = d;
+      }
+      return best;
+    };
+    f.boulders = f.boulders.filter(b => !b.big || lane(b) >= b.r * 0.95 + 1.85);
+  }
+  BOULDERS.push(...f.boulders); }
 features.forEach(f => { if (f.wood === undefined) f.wood = false; });
 export const DIFF = {green:{icon:'●', label:'Green', color:'#2fae4a'}, blue:{icon:'■', label:'Blue', color:'#2f6fff'}, black:{icon:'◆', label:'Black', color:'#111'}, dblack:{icon:'◆◆', label:'Double black', color:'#111'}, pro3:{icon:'◆◆◆', label:'PRO · Triple black', color:'#ff5a1f'}, pro:{icon:'PRO', label:'Pro line', color:'#ff7a00'}};
 PARK.type = 'Dirt jump'; PARK.diff = 'pro';
@@ -893,6 +1010,21 @@ function terrainRaw(x, z){
   if (CANYONS.length) h += canyonCut(x, z);
   const rough = Math.min(1, Math.max(0, (dmin-W)/4)) * (1 - parkMask(x,z));
   if (rough > 0) h += rough*(0.22*Math.sin(x*0.13)*Math.sin(z*0.11) + 0.06*Math.sin(x*0.37+z*0.29));
+  // Small rideable trail bumps. Never on a jump face, lip, landing or berm, and never tall enough to stop the bike.
+  if (dmin < W + 0.15 && features.length){
+    let blocked = false;
+    const fs = featGrid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
+    if (fs) for (const f of fs){
+      if (f.kind === 'berm' || LAND_KIND.has(f.kind) || f.rock || f.groom){
+        const t = (x - f.x) * f.dx + (z - f.z) * f.dz, u = Math.abs((x - f.x) * f.dz - (z - f.z) * f.dx);
+        if (t > -3 && t < (f.L || 0) + 4 && u < (f.hw || 2) + 2.2){ blocked = true; break; }
+      }
+    }
+    if (!blocked){
+      const fade = 1 - dmin / (W + 0.15);
+      h += fade * (0.038 * Math.sin(x * 0.62 + z * 0.27) + 0.022 * Math.sin(x * 1.15 - z * 0.84 + 1.7));
+    }
+  }
   return { h, dmin };
 }
 // terrain without features: hillside with benched trails cut in, plus a flat pad under each building

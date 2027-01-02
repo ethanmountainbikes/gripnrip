@@ -6,6 +6,7 @@ import { initNet, NAME_A, NAME_B, EMOTES, cleanCode } from './net.js';
 import { initCloud, CATS as LB_CATS, fmtCode, cleanSaveCode } from './cloud.js';
 import { checkName, NAME_SAY, NAME_MAX } from './names.js';
 import { makeTextures, triplanar } from './textures.js';
+import { loadNature, placeNature } from './nature.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
@@ -75,7 +76,8 @@ if ('quality' in SETTINGS){ delete SETTINGS.quality; saveSettings(); }
 const GFX_Q = {low:'med', medium:'med', high:'high', max:'high'};
 let Q = QUALITY[GFX_Q[SETTINGS.gfx || 'low']] || QUALITY.med;
 // ---------- Renderer / scene ----------
-const renderer = new THREE.WebGLRenderer({antialias:(SETTINGS.gfx || 'low') === 'low', powerPreference:(SETTINGS.gfx || 'low') === 'low' ? 'default' : 'high-performance'});   // Medium+ anti-alias in post (SMAA), so no MSAA back buffer
+const renderer = new THREE.WebGLRenderer({antialias:true, powerPreference:(SETTINGS.gfx || 'low') === 'low' ? 'default' : 'high-performance'});
+const MAX_ANISO = renderer.capabilities.getMaxAnisotropy();
 renderer.setPixelRatio(Math.min(devicePixelRatio, Q.pr));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = Q.shadow > 0; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -87,7 +89,10 @@ const SKY = RAMP ? 0x9cc4e4 : 0xa9cfe6;
 scene.background = new THREE.Color(SKY);
 scene.fog = new THREE.Fog(RAMP ? 0xe7b48a : 0xf0b48c, RAMP ? 220 : 160, RAMP ? 3200 : 3400);   // warm horizon haze; Low has no post stack
 const camera = new THREE.PerspectiveCamera(68, innerWidth/innerHeight, 0.1, 6000);
-const TEX = makeTextures(Q.tex, RAMP);
+const TEX = makeTextures((SETTINGS.gfx === 'max' ? 1024 : SETTINGS.gfx === 'high' ? 512 : Q.tex), RAMP);
+for (const set of Object.values(TEX)){ if (set && set.map){ set.map.anisotropy = MAX_ANISO; if (set.normal) set.normal.anisotropy = MAX_ANISO; } }
+let NATURE = null;
+if ((SETTINGS.gfx || 'low') !== 'low') loadNature().then(t => { NATURE = t; if (t) for (const k of [...chunks.keys()]) disposeChunk(k); });
 const hemi = new THREE.HemisphereLight(RAMP ? 0xf0c8a4 : 0xf0c4d4, RAMP ? 0x9a5534 : 0x3e5a32, 0.72);
 scene.add(hemi);
 const SUN_DIR = new THREE.Vector3(0.45, 0.62, 0.3).normalize();
@@ -133,6 +138,12 @@ const moonMesh = new THREE.Mesh(new THREE.SphereGeometry(38, 12, 10), new THREE.
 moonMesh.visible = false; scene.add(moonMesh);
 const headlight = new THREE.SpotLight(0xfff1c8, 0, 55, 0.55, 0.45, 1.2);
 headlight.position.set(0, 1.05, -0.35); scene.add(headlight); scene.add(headlight.target);
+const headBeam = (() => {
+  const g = new THREE.ConeGeometry(2.4, 14, 12, 1, true);
+  g.rotateX(Math.PI / 2);
+  const m = new THREE.MeshBasicMaterial({ color: 0xfff1c8, transparent: true, opacity: 0.12, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+  const mesh = new THREE.Mesh(g, m); mesh.visible = false; mesh.frustumCulled = false; scene.add(mesh); return mesh;
+})();
 function dayState(now = Date.now()){
   if (typeof window.__todForce === 'number') return window.__todForce;
   return ((now / 1000) / DAY_LEN) % 1;
@@ -156,6 +167,8 @@ function updateDayNight(){
   else if (dawn > 0.2){ zen.set(0.42, 0.28, 0.55); hor.set(0.98, 0.55, 0.28); }
   else { zen.set(0.38, 0.55, 0.82); hor.set(0.78, 0.86, 0.92); }
   scene.fog.color.setRGB(hor.x, hor.y, hor.z);
+  const mist = dawn > 0.25 && night < 0.45;
+  scene.fog.near = mist ? (((SETTINGS.gfx || 'low') === 'low') ? 120 : 70) : (RAMP ? 220 : 160);
   const dayAmt = Math.max(0, Math.min(1, (1 - night) * (1 - sunset * 0.9)));
   if (hdrSky && dayAmt > 0.08){
     scene.background = hdrSky;
@@ -180,6 +193,11 @@ function updateDayNight(){
   const fx = -Math.sin(S.yaw || 0), fz = -Math.cos(S.yaw || 0);
   headlight.position.set(S.x + fx * 0.4, S.y + 1.05, S.z + fz * 0.4);
   headlight.target.position.set(S.x + fx * 18, S.y + 0.2, S.z + fz * 18);
+  if (headBeam){
+    const show = lamp && (SETTINGS.gfx === 'high' || SETTINGS.gfx === 'max' || !LOW_GFX);
+    headBeam.visible = !!show;
+    if (show){ headBeam.position.set(S.x + fx * 6.5, S.y + 0.7, S.z + fz * 6.5); headBeam.lookAt(S.x + fx * 18, S.y + 0.1, S.z + fz * 18); headBeam.material.opacity = LOW_GFX ? 0.08 : 0.16; }
+  }
   if (waterMesh){ waterMesh.material.roughness = night > 0.4 ? 0.08 : 0.18; waterMesh.material.metalness = 0.55; }
   frameMat.roughness = night > 0.4 ? 0.22 : 0.4; frameMat.metalness = night > 0.4 ? 0.55 : 0.3;
   updateTrailLights(night);
@@ -283,7 +301,8 @@ function updateSunRays(night, sunset, sunY){
     }
     trees.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
   }
-  const want = day && trees.length ? (LOW_GFX ? 0.28 : 0.34) * Math.min(1, 0.45 + sunY * 0.5) * (1 - sunset * 0.2) : 0;
+  const morning = dayState() < 0.18 || (SETTINGS.tod === 'morning');
+  const want = day && trees.length ? (LOW_GFX ? 0.22 : morning ? 0.48 : 0.36) * Math.min(1, 0.45 + sunY * 0.5) * (1 - sunset * 0.2) : 0;
   sunRays.userData.on = +want.toFixed(3);
   sunRays.visible = want > 0.01;
   sunRays.children.forEach(s => { s.material.opacity = want; });
@@ -317,7 +336,7 @@ terrainMat.onBeforeCompile = sh => {
   Object.assign(sh.uniforms, {tG:{value:TEX.grass.map}, tD:{value:TEX.dirt.map}, tR:{value:TEX.rock.map}, tS:{value:TEX.snow.map}, nG:{value:TEX.grass.normal}, nD:{value:TEX.dirt.normal}, nR:{value:TEX.rock.normal}, nS:{value:TEX.snow.normal}});
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 splat; varying vec4 vSplat; varying vec3 vTWP;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvSplat = splat; vTWP = (modelMatrix*vec4(transformed,1.0)).xyz;');
-  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSplat; varying vec3 vTWP; uniform sampler2D tG, tD, tR, tS, nG, nD, nR, nS;\nvec3 tex2(sampler2D t, vec2 p){ return mix(texture2D(t, p*0.33).rgb, texture2D(t, p*0.061).rgb, 0.45); }')
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec4 vSplat; varying vec3 vTWP; uniform sampler2D tG, tD, tR, tS, nG, nD, nR, nS;\nfloat h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }\nvec3 tex2(sampler2D t, vec2 p){ vec2 j = vec2(h21(floor(p*0.17)), h21(floor(p*0.17)+19.2)); vec2 q = p + (j-0.5)*0.35; return mix(texture2D(t, q*0.33).rgb, texture2D(t, p*0.061 + j*0.2).rgb, 0.45); }')
     .replace('#include <map_fragment>', `#include <map_fragment>
       vec4 w = vSplat / max(1e-3, vSplat.x + vSplat.y + vSplat.z + vSplat.w); vec2 P = vTWP.xz;
       vec3 alb = tex2(tG, P)*w.x + tex2(tD, P*1.3)*w.y + tex2(tR, P*0.6)*w.z + tex2(tS, P*0.5)*w.w;
@@ -384,7 +403,11 @@ function windSway(mat, amp){
   mat.onBeforeCompile = sh => { sh.uniforms.uTime = windU;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;\n').replace('#include <begin_vertex>', `#include <begin_vertex>
       float swayH = max(0.0, position.y);
-      vec4 sw = modelMatrix * instanceMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #ifdef USE_INSTANCING
+        vec4 sw = modelMatrix * instanceMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #else
+        vec4 sw = modelMatrix * vec4(0.0, swayH, 0.0, 1.0);
+      #endif
       float gust = sin(uTime*1.15 + sw.x*0.05 + sw.z*0.04);
       transformed.x += gust * swayH * swayH * ${amp};
       transformed.z += cos(uTime*0.85 + sw.z*0.06) * swayH * swayH * ${(amp * 0.65).toFixed(3)};`); };
@@ -411,7 +434,12 @@ const grassField = (() => {
   const mat = new THREE.MeshLambertMaterial({vertexColors:true, side:THREE.DoubleSide});
   mat.onBeforeCompile = sh => { sh.uniforms.uTime = windU;
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime;').replace('#include <begin_vertex>', `#include <begin_vertex>
-      vec4 gw = modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.); float bend = position.y*position.y*3.0, gust = 0.6 + 0.4*sin(uTime*0.6 + gw.x*0.02);
+      #ifdef USE_INSTANCING
+        vec4 gw = modelMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
+      #else
+        vec4 gw = modelMatrix*vec4(0.,0.,0.,1.);
+      #endif
+      float bend = position.y*position.y*3.0, gust = 0.6 + 0.4*sin(uTime*0.6 + gw.x*0.02);
       transformed.x += sin(uTime*1.9 + gw.x*0.23 + gw.z*0.11)*0.09*bend*gust; transformed.z += sin(uTime*1.4 + gw.z*0.19 + gw.x*0.05)*0.06*bend*gust;`);
     sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', 'vec3 normal = normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz); vec3 nonPerturbedNormal = normal;'); };   /* blades lit like the ground: no dark back faces */
   const MAXN = 22000, mesh = new THREE.InstancedMesh(g, mat, MAXN); mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.count = 0; scene.add(mesh);
@@ -438,7 +466,9 @@ function buildChunk(ci, cj){
   for (let r=0;r<E;r++) for (let k=0;k<E;k++) hs[r*E+k] = terrainH(x0+(k-1)*RES, z0+(r-1)*RES);
   const pos = new Float32Array(NV*NV*3), col = new Float32Array(NV*NV*3), nrm = new Float32Array(NV*NV*3), spl = new Float32Array(NV*NV*4), c = new THREE.Color();
   for (let r=0;r<NV;r++) for (let k=0;k<NV;k++){
-    const i = r*NV+k, x = x0+k*RES, z = z0+r*RES, h = hs[(r+1)*E+k+1];
+    const i = r*NV+k, x = x0+k*RES, z = z0+r*RES;
+    let h = hs[(r+1)*E+k+1];
+    if ((SETTINGS.gfx === 'high' || SETTINGS.gfx === 'max') && !isDirt(x, z)) h += 0.045 * Math.sin(x * 0.37 + z * 0.21) * Math.sin(z * 0.19 - x * 0.11);
     const dx = hs[(r+1)*E+k+2]-hs[(r+1)*E+k], dz = hs[(r+2)*E+k+1]-hs[r*E+k+1], nl = Math.hypot(dx, 2*RES, dz);
     nrm[i*3] = -dx/nl; nrm[i*3+1] = 2*RES/nl; nrm[i*3+2] = -dz/nl;
     pos[i*3] = k*RES; pos[i*3+1] = h; pos[i*3+2] = r*RES;
@@ -481,7 +511,17 @@ function buildChunk(ci, cj){
       if (editorActive() || inLake(x, z) || isDirt(x,z) || featH(x,z) > 0 || Math.hypot(x-SHOP.x, z-SHOP.z) < 22 || LIFTS.some(L => Math.hypot(x-L.bx, z-L.bz) < 14 || Math.hypot(x-L.tx, z-L.tz) < 14)) continue;
       if (i < Q.rocks){ if (h > 330 && rough < 0.5) continue; const s0 = 0.3 + sc*sc*1.6; q.setFromEuler(new THREE.Euler(rough*0.5, rot, sc*0.4)); M.compose(p.set(x, h - s0*0.25, z), q, sv.set(s0*(0.8+rough*0.6), s0, s0)); rk.setMatrixAt(nr++, M); }
       else { if (h > 300) continue; const s0 = 0.5 + sc*0.9; q.setFromAxisAngle(up, rot); M.compose(p.set(x, h - 0.1, z), q, sv.set(s0, s0*(0.7+rough*0.5), s0)); bu.setMatrixAt(nb, M); c.setHSL(0.24 + rough*0.08, 0.45, 0.55 + sc*0.25); bu.setColorAt(nb++, c); } }
-    rk.count = nr; bu.count = nb; for (const im of [rk, bu]) if (im.count){ im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); } }
+    rk.count = nr; bu.count = nb; for (const im of [rk, bu]) if (im.count){ im.castShadow = true; im.receiveShadow = true; im.computeBoundingSphere(); grp.add(im); }
+    if (NATURE){
+      const spots = [];
+      const bio = biomeAt(x0 + CH * 0.5, z0 + CH * 0.5);
+      const add = (kind, n, scale) => { for (let i = 0; i < n; i++){ const x = x0 + r() * CH, z = z0 + r() * CH; if (isDirt(x, z) || trailDist(x, z) < 5.5 || featH(x, z) > 0.05) continue; spots.push({ kind, x, z, y: terrainH(x, z) - 0.05, rot: r() * 6.28, s: scale * (0.75 + r() * 0.6) }); } };
+      if (bio === 'pine'){ add('fir', 3, 0.55); add('fern', 5, 0.9); add('roots', 2, 0.7); add('log', 2, 0.8); add('stones', 3, 0.45); }
+      else if (bio === 'meadow'){ add('fern', 3, 0.7); add('stones', 3, 0.4); add('log', 1, 0.7); }
+      else if (bio === 'desert' || RAMP){ add('stones', 6, 0.55); add('log', 1, 0.55); }
+      else { add('fir', 2, 0.7); add('fern', 3, 0.8); add('stones', 3, 0.5); add('log', 1, 0.75); add('roots', 1, 0.65); }
+      placeNature(grp, spots, NATURE, 8);
+    } }
   scene.add(grp); chunks.set(ckey(ci,cj), {grp, ci, cj}); if (GFX && GFX.onChunk) GFX.onChunk(grp);
 }
 function disposeChunk(k){ const ch = chunks.get(k); scene.remove(ch.grp);
@@ -1247,7 +1287,15 @@ function step(dt, inp){
     const slipPrev = S.travel; S.travel += wrapA(aim - S.travel) * Math.min(1, grip*dt);
     if (S.fakie && S.speed < 0.45){ S.fakie = false; S.travel = S.yaw; }
     const slip = wrapA(aim - S.travel);
-    a -= Math.abs(Math.sin(slip)) * S.speed * 2.2;
+    // A banked berm carries speed: the high wall supports the turn and cuts the scrub from sliding out.
+    let bermKeep = 0;
+    if (featHere && featHere.kind === 'berm' && S.speed > 2){
+      const rx = Math.cos(S.travel), rz = -Math.sin(S.travel);
+      const bankLat = (groundH(S.x + rx*1.3, S.z + rz*1.3) - groundH(S.x - rx*1.3, S.z - rz*1.3)) / 2.6;
+      bermKeep = THREE.MathUtils.clamp(-bankLat * (inp.steer || 0) * 1.6, 0, 1);
+      if (bermKeep > 0.08) a += bermKeep * Math.min(2.2, 0.55 + S.speed * 0.06);
+    }
+    a -= Math.abs(Math.sin(slip)) * S.speed * 2.2 * (1 - 0.42 * bermKeep);
     S.slip = slip; S.sliding = Math.abs(slip) > 0.12;
     S.speed = (typeof window.__holdSpeed === 'number') ? window.__holdSpeed : Math.max(0, S.speed + a*dt);
     // carve lean from actual cornering (v * yaw-rate / g)
@@ -1287,11 +1335,11 @@ function step(dt, inp){
         const ax = S.x + fa.dx*dA, az = S.z + fa.dz*dA, f0 = featBase(S.x, S.z), fAlong = featBase(ax, az), f1 = featBase(nx, nz);
         const latRise = f1 - fAlong, latLen = Math.hypot(mx - fa.dx*dA, mz - fa.dz*dA) + 1e-6;
         const rise = f1 - f0, moveLen = Math.hypot(mx, mz) + 1e-6;
-        if (rise > 0.06 && rise/moveLen > 2.5){   // a vertical face (back of a wooden jump, front of a step-down deck): a wall, not a ramp
+        if (fa.kind !== 'berm' && rise > 0.06 && rise/moveLen > 2.5){   // a vertical face (back of a wooden jump, front of a step-down deck): a wall, not a ramp
           S.speed *= 0.3; S.travel += Math.PI*0.5*Math.sign(wrapA(S.travel - Math.atan2(-fa.dx,-fa.dz)) || 1); S.yaw = S.fakie ? wrapA(S.travel + Math.PI) : S.travel;
           S.vx = -Math.sin(S.travel)*S.speed; S.vz = -Math.cos(S.travel)*S.speed; nx = S.x; nz = S.z; ng = groundH(nx, nz); vyFeat = 0; S.sideHits = (S.sideHits||0) + 1;
-        } else if (latRise > 0.06 && latRise/latLen > 1.2){
-         // wall-steep side face: bounce off sideways, lose speed
+        } else if (fa.kind !== 'berm' && latRise > 0.06 && latRise/latLen > 1.2){
+         // wall-steep side face: bounce off sideways, lose speed. A berm's upper wall is rideable, so it does not bounce.
           const t1 = Math.atan2(-fa.dx, -fa.dz), cand = [t1, t1 + Math.PI];
           const tgt = Math.abs(wrapA(cand[0]-S.travel)) < Math.abs(wrapA(cand[1]-S.travel)) ? cand[0] : cand[1];
           const dYaw = wrapA(tgt - S.travel); S.travel += dYaw; S.yaw += dYaw*0.7; S.speed *= 0.45;
@@ -1317,10 +1365,13 @@ function step(dt, inp){
     S.landCool = Math.max(0, (S.landCool||0) - dt);
     S.gf = (S.gf||0) + 1;
     const crestG = (inp.counter && !hopNow) ? G*2.2 : G*1.15;   // counter-pump (RS up, and not the hop itself) keeps you glued over rollers
-    // small boulders: wheels follow the real rock shape; each climb costs speed and jolts the bike, never launches
+    // small boulders: wheels follow the real rock shape; each climb costs a little speed and jolts the bike, never launches or stops the rider
     const rockH = featH(nx, nz) - featBase(nx, nz), onRock = rockH > 0.005 || (featH(S.x, S.z) - featBase(S.x, S.z)) > 0.005;
-    // Rocks slow you to a crawl but never pin you: pedaling or rolling downhill keeps at least walking pace (Rock Garden stuck bug off the rut).
-    if (onRock){ const climb = Math.max(0, ng - S.y), rockFloor = (inp.pedal > 0.1 || slope < -0.02) ? Math.min(S.speed, 1.5) : 0; S.speed = Math.max(rockFloor, S.speed - climb*(2.2 + S.speed*0.25)); S.suspV = (S.suspV||0) + climb*25; S.jolt = Math.min(1, (S.jolt||0) + climb*4);
+    if (onRock){ const climb = Math.max(0, ng - S.y);
+      const loss = Math.min(0.18, climb * (0.55 + S.speed * 0.04));
+      const keep = Math.max(2.0, S.speed * 0.88);
+      S.speed = Math.max(Math.min(S.speed, keep), S.speed - loss);
+      S.suspV = (S.suspV||0) + climb*18; S.jolt = Math.min(1, (S.jolt||0) + climb*3);
       vyG = THREE.MathUtils.clamp(vyG, -2, 2); S.rockT = 0.25; }
     S.rockT = Math.max(0, (S.rockT||0) - dt);
     let crest = !S.wheelie && S.gf > 3 && S.landCool <= 0 && (S.lastVyG - vyG)/dt > crestG && S.speed > (onFace ? 2.2 : 4) && S.rockT <= 0;
@@ -1560,7 +1611,7 @@ function frame(){
   } else if (S.state!=='riding' && S.state!=='menu') { step(dt, {steer:0,pedal:0,brake:1,jump:false,tx:0,ty:0}); }
   updateSfx({riding: S.state==='riding' && !S.paused, speed:S.speed||0, air:!!S.air && S.crashT<=0, lift:!!S.lift, sliding:!!S.sliding, brake:inp.brake||0, crank:BR.crank(), coasting: (DRV.cadence||0) < 1 && !S.air && (S.speed||0) > 1.5, surface: S.rockT > 0 ? 'rock' : isDirt(S.x,S.z) ? 'dirt' : 'grass', trees: nearTrees(S.x, S.z).length, water: terrainH(S.x, S.z) < 18});
   windU.value += dt; grassField.update(); LOBBYV.update(dt, S);
-  if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !editor.open && !setupOn); }
+  if (TOUCH && TOUCH.active){ const helpOpen = !$('help').classList.contains('hidden'); const setupEl = document.getElementById('setupScreen'); const setupOn = !!(setupEl && !setupEl.classList.contains('hidden')); TOUCH.setVisible(S.state === 'riding' && !S.paused && !menu.open && !shopOpen && !bigMap.open && !helpOpen && !padWiz.open && !(editorApi && editorApi.isOpen()) && !setupOn); }
   if (setupOpen){ setupStickT -= dt; const sy = inp.lsy || 0, sx = inp.lsx || 0; if (Math.abs(sy) > 0.6 && setupStickT <= 0){ setupKey(sy > 0 ? 'DD' : 'DU'); setupStickT = 0.22; } else if (Math.abs(sx) > 0.65 && setupStickT <= 0){ setupKey(sx > 0 ? 'DR' : 'DL'); setupStickT = 0.24; } else if (Math.abs(sy) < 0.3 && Math.abs(sx) < 0.3) setupStickT = 0; } else if (menu.open) menuFrame(dt, inp);
   const flyF = S.state === 'menu' ? flyover(dt) : null, fX = flyF ? flyF[0] : S.x, fZ = flyF ? flyF[1] : S.z;
   animateLifts(dt); updateChunks(fX, fZ); farU.value.set(fX, fZ, coveredR);
@@ -1948,11 +1999,12 @@ const PAGES = {
     <p><b>Game, code, world and textures:</b> made procedurally for this project (Three.js r160). The fallback bike and rider, if a model file fails to load, are still those procedural meshes.</p>
     <p><b>Bike:</b> Mountain Bicycle by tevy.dev (https://tevy.dev/models/mountain-bicycle), CC0 1.0. Modified for this game: turned to face the trail, axles placed on the physics wheels, and simplified.</p>
     <p><b>Rider:</b> Cyclist by tevy.dev (https://tevy.dev/models/cyclist), CC0 1.0. Modified: slimmer athletic build, flatter chest, ponytail tucked under the helmet, clothing split so jersey and pants can be recolored. The full-face helmet, goggles and Buckle Bean cape are still this game's.</p>
-    <p><b>Sound:</b> synthesized in the browser with Web Audio. No music tracks. Bike, wind, birds, leaves and creek are procedural.</p>
+    <p><b>Sound:</b> recorded CC0 effects with the old synthesized sounds as a fallback. Bicycle spokes by AntumDeluge (OpenGameArt, CC0). Footsteps on mud, gravel, stone, leaves and wood by kddekadenz (OpenGameArt, CC0). Wind whoosh loop by SketchMan3 (OpenGameArt, CC0). Forest Ambience by Rick Hoppmann (OpenGameArt, CC0). Birds and the creek stay synthesized.</p>
+    <p><b>Nature models:</b> Poly Haven CC0 scans, packed small for the browser: namaqualand_stones_01, fir_sapling, dead_tree_trunk, fern_02, pine_roots. The Innerscene full-suspension 29-inch bike is CC0, but the library refused an automated download, so the existing tevy bike stays on the rider.</p>
     <p><b>Fonts:</b> Bebas Neue & Barlow Condensed (SIL Open Font License, Google Fonts).</p>
     <p><b>Name filter word list:</b> List of Dirty, Naughty, Obscene, and Otherwise Bad Words by Shutterstock (LDNOOBW), CC BY 4.0.</p>
     <p><b>Trick references:</b> Red Bull slopestyle trick dictionary, X Games BMX Tricktionary, riding.guide.</p>
-    <p><b>Skies, textures and HDRIs:</b> CC0 from Poly Haven (polyhaven.com). Daytime blue sky with clouds uses kloofendal_48d_partly_cloudy_puresky (plus pizzo_pernice_puresky / quarry_01_puresky lighting). Textures: sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock.</p>
+    <p><b>Skies, textures and HDRIs:</b> CC0 from Poly Haven (polyhaven.com). Daytime blue sky with clouds uses kloofendal_48d_partly_cloudy_puresky (plus pizzo_pernice_puresky / quarry_01_puresky lighting). Textures: sparse_grass, brown_mud_leaves_01, aerial_rocks_02, bark_brown_02, gravel, aerial_sand, red_dirt_mud_01, dry_riverbed_rock, plus 1k roughness and ambient-occlusion maps for those sets.</p>
     <p><b>Engine:</b> three.js (MIT).</p></div>`, items:[{label:'‹ Back', act:back}]}),
   controls: () => ({title:'CONTROLS', html:'<p class="mpNote">Select a row, then press the new key or button. A shared control (map and drone, camera reset and shop, shift-up and emote, brake and the respawn modifier) is not a conflict. Wheelie, hop, and stick tricks stay on the sticks.</p>', items: controlItems()}),
   pause: () => ({title:'PAUSED', items:[
@@ -2474,21 +2526,31 @@ function applyDynamicRefl(){
     }
   }
 }
+let reflFailed = false;
 function stepDynamicRefl(dt){
-  if (!reflCam || !reflRT) return;
+  if (!reflCam || !reflRT || reflFailed) return;
   reflTimer -= dt;
   if (reflTimer > 0 && reflUpdates > 0) return;
   reflTimer = 0.22;
-  const nearLake = !RAMP && waterMesh && Math.hypot((S.x || 0) - LAKE.x, (S.z || 0) - LAKE.z) < LAKE.r + 70;
-  if (nearLake && S.state === 'menu') reflCam.position.set(LAKE.x, LAKE.h + 1.5, LAKE.z);
-  else reflCam.position.set(S.x || 0, (S.y || 0) + 1.15, S.z || 0);
-  const wasVis = bikeGroup.visible;
-  bikeGroup.visible = false;
-  reflCam.update(renderer, scene);
-  bikeGroup.visible = wasVis;
-  reflUpdates++;
-  applyDynamicRefl();
-  window.__refl = { on: true, targets: ['lake', 'paint', 'goggles'], updates: reflUpdates };
+  // The rider is parented under `bike`, so hiding the bike hides the rider too.
+  const wasVis = bike.visible;
+  try {
+    const nearLake = !RAMP && waterMesh && Math.hypot((S.x || 0) - LAKE.x, (S.z || 0) - LAKE.z) < LAKE.r + 70;
+    if (nearLake && S.state === 'menu') reflCam.position.set(LAKE.x, LAKE.h + 1.5, LAKE.z);
+    else reflCam.position.set(S.x || 0, (S.y || 0) + 1.15, S.z || 0);
+    bike.visible = false;
+    reflCam.update(renderer, scene);
+    bike.visible = wasVis;
+    reflUpdates++;
+    applyDynamicRefl();
+    window.__refl = { on: true, targets: ['lake', 'paint', 'goggles'], updates: reflUpdates };
+  } catch (e) {
+    bike.visible = wasVis;
+    reflFailed = true;
+    reflCam = null;
+    console.warn('dynamic reflections disabled', e);
+    window.__refl = { on: false, error: String(e && e.message || e) };
+  }
 }
 const editorDirtGroup = new THREE.Group(); editorDirtGroup.name = 'editorDirt'; scene.add(editorDirtGroup);
 function rebuildEditorMeshes(){
@@ -2640,7 +2702,8 @@ function boardHtml(r, C){ const rows = r.top.map(e => `<tr class="${e.me ? 'me' 
   const mine = r.me ? `<p class="lbMe">You: <b>#${r.me.rank}</b> of ${r.total} · ${C.fmt(r.me.v)}</p>` : `<p class="lbMe">${r.total ? r.total + ' riders ranked' : 'No times yet'} · you're not on this board yet</p>`;
   return `<table class="lbT">${rows || '<tr><td colspan=3>Be the first!</td></tr>'}</table>${mine}`; }
 async function lbLoad(){ const C = LB_CATS[LBV.cat], seq = ++LBV.seq; LBV.res = undefined; if (menu.open && menu.page === 'boards') renderMenu();
-  const r = CLOUD ? await CLOUD.board(C.id, RAMP ? 1 : 0, LBV.trail) : null; if (seq !== LBV.seq) return; LBV.res = r; if (menu.open && menu.page === 'boards') renderMenu(); }
+  const lay = trails[LBV.trail] ? layoutTag(LBV.trail) : undefined;
+  const r = CLOUD ? await CLOUD.board(C.id, RAMP ? 1 : 0, LBV.trail, lay) : null; if (seq !== LBV.seq) return; LBV.res = r; if (menu.open && menu.page === 'boards') renderMenu(); }
 function lbMove(d, keepSel){ LBV.cat = (LBV.cat + d + LB_CATS.length) % LB_CATS.length; lbLoad(); }
 function openBoards(){ if (S.run) LBV.trail = S.run.t; go('boards'); lbLoad(); }
 // finish screen: top 5 + your rank for this trail
